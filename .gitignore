@@ -1,0 +1,16 @@
+node_modules/
+.next/
+dist/
+build/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.env.local
+.env.*.local
+pgdata/
+.DS_Store
+
+# Stitch raw outputs (keep helper scripts)
+.stitch/

@@ -32,7 +32,9 @@ export default function LoginPage() {
           : { email, password };
       const res = await api(`/auth/${mode}`, { method: "POST", body: JSON.stringify(body) });
       setSession(res.access_token, res.role);
-      router.push(`/${res.role}`);
+      // honor ?next= from the calculator offset hand-off (buyer-only target)
+      const next = new URLSearchParams(window.location.search).get("next");
+      router.push(next && res.role === "buyer" ? next : `/${res.role}`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Gagal");
     } finally {

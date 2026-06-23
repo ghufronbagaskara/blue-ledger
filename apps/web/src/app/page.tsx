@@ -49,7 +49,7 @@ export default function Landing() {
             {[
               ["Explorer", "/explorer"],
               ["Marketplace", "/login"],
-              ["Kalkulator", "/login"],
+              ["Kalkulator", "/calculator"],
               ["Belajar", "#"],
             ].map(([l, href]) => (
               <Link

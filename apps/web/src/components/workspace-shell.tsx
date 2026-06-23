@@ -13,6 +13,7 @@ const NAV: Record<string, NavItem[]> = {
     { label: "Field App" },
     { label: "Pendapatan", href: "/community/payout" },
     { label: "Misi", href: "/community/missions" },
+    { label: "Copilot AI", href: "/community/copilot" },
   ],
   buyer: [
     { label: "Dashboard", href: "/buyer" },
@@ -22,9 +23,9 @@ const NAV: Record<string, NavItem[]> = {
   ],
   verifier: [
     { label: "Antrian Review", href: "/verifier" },
-    { label: "Komparasi" },
-    { label: "Metodologi" },
-    { label: "Audit Log" },
+    { label: "Komparasi", href: "/verifier/compare" },
+    { label: "Metodologi", href: "/verifier/methodology" },
+    { label: "Audit Log", href: "/verifier/audit" },
   ],
 };
 

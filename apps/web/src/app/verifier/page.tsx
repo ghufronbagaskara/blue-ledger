@@ -1,182 +1,170 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { Icon } from "@/components/icon";
+import { api } from "@/lib/api";
 
-/* Ported from Stitch scr_review. ponytail: mock queue — wire to
-   /verifier/queue when the review state machine lands (Phase 6). Filters &
-   pagination are presentational for now. */
+/* Ported from Stitch scr_review. Wired to /verifier/queue + the review state
+   machine (/projects/{id}/review). Falls back to nothing when empty. */
 
 type Row = {
-  project: string;
-  community: string;
-  area: string;
-  tco2e: string;
-  confidence: "tinggi" | "standar";
-  sla: string;
-  slaUrgent?: boolean;
-  status: { label: string; tone: "neutral" | "blue" | "red" };
-  action: { label: string; icon: string; primary?: boolean };
-  danger?: boolean;
+  id: string; name: string; status: string; community: string; area_ha: number | null;
+  tco2e: number | null; ndvi: number | null; health: string | null;
+  confidence: string; sla_hours: number; sla_urgent: boolean;
 };
 
-const ROWS: Row[] = [
-  {
-    project: "Mangrove Teluk Benoa", community: "Pokmaswas Segara Hijau", area: "142,6 ha",
-    tco2e: "48.210 tCO₂e", confidence: "tinggi", sla: "Sisa: 24 Jam",
-    status: { label: "Baru", tone: "neutral" }, action: { label: "Tinjau", icon: "arrow_forward" },
-  },
-  {
-    project: "Restorasi Delta Mahakam", community: "Koperasi Rimba Jaya", area: "850,0 ha",
-    tco2e: "124.500 tCO₂e", confidence: "standar", sla: "Sisa: 48 Jam",
-    status: { label: "Dalam Review", tone: "blue" }, action: { label: "Lanjut", icon: "arrow_forward" },
-  },
-  {
-    project: "Hutan Bakau Berau", community: "Lembaga Desa Pesisir", area: "312,4 ha",
-    tco2e: "56.000 tCO₂e", confidence: "tinggi", sla: "Sisa: 12 Jam", slaUrgent: true,
-    status: { label: "Penting", tone: "red" }, action: { label: "Tinjau Segera", icon: "flash_on", primary: true },
-    danger: true,
-  },
-];
-
-const STATUS_TONE: Record<string, string> = {
-  neutral: "bg-slate-800 text-slate-300 border-transparent",
-  blue: "bg-blue-950/40 text-blue-300 border-blue-900/50",
-  red: "bg-red-950/50 text-red-300 border-red-900/50 shadow-[0_0_10px_rgba(248,113,113,0.1)]",
+const STATUS_LABEL: Record<string, { label: string; tone: string }> = {
+  submitted: { label: "Baru", tone: "bg-slate-800 text-slate-300 border-transparent" },
+  under_review: { label: "Dalam Review", tone: "bg-blue-950/40 text-blue-300 border-blue-900/50" },
+  monitoring: { label: "Monitoring", tone: "bg-cyan-950/40 text-cyan-300 border-cyan-900/50" },
 };
 
-function ConfidenceBadge({ level }: { level: "tinggi" | "standar" }) {
-  if (level === "tinggi")
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-800/50 bg-cyan-950/50 px-2.5 py-1 text-xs font-medium text-cyan-300 shadow-[0_0_10px_rgba(56,189,248,0.1)]">
-        <Icon name="verified" className="text-[14px]" /> Tinggi
-      </span>
-    );
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-high px-2.5 py-1 text-xs font-medium text-on-surface-variant">
-      <Icon name="check_circle" className="text-[14px]" /> Standar
-    </span>
-  );
-}
+// status -> allowed actions
+const ACTIONS: Record<string, { decision: string; label: string; icon: string; primary?: boolean }[]> = {
+  submitted: [
+    { decision: "start_review", label: "Mulai Review", icon: "play_arrow", primary: true },
+    { decision: "reject", label: "Tolak", icon: "close" },
+  ],
+  under_review: [
+    { decision: "approve", label: "Setujui", icon: "check", primary: true },
+    { decision: "request_changes", label: "Minta Revisi", icon: "edit" },
+    { decision: "reject", label: "Tolak", icon: "close" },
+  ],
+  monitoring: [{ decision: "approve", label: "Verifikasi", icon: "verified", primary: true }],
+};
+
+const num = (n: number | null, d = 1) => (n == null ? "—" : n.toLocaleString("id-ID", { maximumFractionDigits: d }));
 
 export default function ReviewQueue() {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+
+  const load = useCallback(() => {
+    api("/verifier/queue").then(setRows).catch((e) => setMsg(e.message));
+  }, []);
+  useEffect(load, [load]);
+
+  async function act(id: string, decision: string) {
+    setBusy(id + decision);
+    setMsg("");
+    try {
+      const r = await api(`/projects/${id}/review`, { method: "POST", body: JSON.stringify({ decision }) });
+      setMsg(`✓ ${decision} → status: ${r.status}`);
+      load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Gagal");
+    } finally {
+      setBusy("");
+    }
+  }
+
   return (
     <WorkspaceShell role="verifier">
-      {/* Header */}
-      <div className="mb-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+      <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <h2 className="mb-2 font-headline text-3xl font-semibold tracking-tight text-on-surface">
             Antrian Review Proyek
           </h2>
           <p className="max-w-2xl text-sm text-on-surface-variant">
-            Tinjau dan validasi klaim karbon dari komunitas mitra.
+            Tinjau dan validasi klaim karbon dari komunitas mitra. State machine:
+            submitted → under_review → verified/rejected.
           </p>
         </div>
-        <button className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-high px-4 py-2 text-sm font-medium transition-colors hover:border-primary hover:text-primary">
-          <Icon name="download" className="text-[18px]" /> Ekspor Data
+        <button onClick={load} className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-high px-4 py-2 text-sm font-medium transition-colors hover:border-primary hover:text-primary">
+          <Icon name="refresh" className="text-[18px]" /> Muat Ulang
         </button>
       </div>
 
-      {/* Filters */}
-      <div className="mb-8 flex flex-col items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-high/40 p-4 backdrop-blur-sm md:flex-row">
-        <div className="flex w-full flex-col gap-4 md:w-auto md:flex-row">
-          {[
-            ["filter_list", ["Semua Tingkat Keyakinan", "Tinggi", "Standar", "Rendah"]],
-            ["stacks", ["Semua Status", "Baru", "Menunggu Data", "Dalam Review"]],
-          ].map(([icon, opts]) => (
-            <div key={icon as string} className="relative w-full md:w-64">
-              <Icon name={icon as string} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-variant" />
-              <select className="w-full cursor-pointer appearance-none rounded-lg border border-outline-variant bg-surface py-2 pl-10 pr-8 text-sm text-on-surface-variant focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary">
-                {(opts as string[]).map((o) => <option key={o}>{o}</option>)}
-              </select>
-              <Icon name="expand_more" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-variant" />
-            </div>
-          ))}
-        </div>
-        <div className="flex items-center gap-2 text-sm text-on-surface-variant">
-          <span>
-            Menampilkan <strong className="text-on-surface">1-3</strong> dari{" "}
-            <strong className="text-on-surface">24</strong> proyek
-          </span>
-          <div className="ml-2 flex gap-1">
-            <button className="rounded-lg p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface">
-              <Icon name="chevron_left" className="text-[18px]" />
-            </button>
-            <button className="rounded-lg p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface">
-              <Icon name="chevron_right" className="text-[18px]" />
-            </button>
-          </div>
-        </div>
-      </div>
+      {msg && <div className="mb-4 rounded-lg border border-cyan/20 bg-cyan/10 px-4 py-2 text-sm text-cyan">{msg}</div>}
 
-      {/* Queue table */}
       <div className="overflow-hidden rounded-xl border border-outline-variant bg-surface-container-high/30 shadow-2xl backdrop-blur-md">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-outline-variant bg-surface-container-high/80 text-xs uppercase tracking-wider text-on-surface-variant">
                 <th className="px-6 py-4 font-semibold">Proyek &amp; Komunitas</th>
-                <th className="px-6 py-4 font-semibold">Metrik (Luas / tCO₂e)</th>
+                <th className="px-6 py-4 font-semibold">Luas / tCO₂e</th>
                 <th className="px-6 py-4 font-semibold">Keyakinan</th>
                 <th className="px-6 py-4 font-semibold">SLA / Status</th>
                 <th className="px-6 py-4 text-right font-semibold">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/50">
-              {ROWS.map((r) => (
-                <tr
-                  key={r.project}
-                  className={`group transition-colors hover:bg-surface/40 ${r.danger ? "bg-red-950/10" : ""}`}
-                >
-                  <td className="px-6 py-4">
-                    <div className="flex flex-col">
-                      <span className="text-sm font-medium text-on-surface transition-colors group-hover:text-primary">
-                        {r.project}
-                      </span>
-                      <span className="mt-1 flex items-center gap-1 text-xs text-on-surface-variant">
-                        <Icon name="group" className="text-[14px]" /> {r.community}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex flex-col gap-1 font-mono">
-                      <span className="text-sm text-cyan-100">{r.area}</span>
-                      <span className="text-xs text-cyan-200/70">{r.tco2e}</span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <ConfidenceBadge level={r.confidence} />
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex flex-col gap-1.5">
-                      <span className={`flex items-center gap-1 text-xs ${r.slaUrgent ? "font-medium text-amber-400" : "text-on-surface-variant"}`}>
-                        <Icon name={r.slaUrgent ? "warning" : "schedule"} className="text-[14px]" /> {r.sla}
-                      </span>
-                      <span className={`inline-flex w-fit items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${STATUS_TONE[r.status.tone]}`}>
-                        {r.status.label}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <button
-                      className={`inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm transition-all active:scale-95 ${
-                        r.action.primary
-                          ? "bg-primary font-bold text-on-primary shadow-[0_0_15px_rgba(212,175,55,0.2)] hover:bg-primary-fixed"
-                          : "border border-primary/30 bg-primary/10 font-medium text-primary hover:bg-primary/20"
-                      }`}
-                    >
-                      {r.action.label}
-                      <Icon name={r.action.icon} className="ml-1 text-[18px]" />
-                    </button>
+              {rows.map((r) => {
+                const st = STATUS_LABEL[r.status] ?? { label: r.status, tone: "bg-slate-800 text-slate-300" };
+                return (
+                  <tr key={r.id} className="group transition-colors hover:bg-surface/40">
+                    <td className="px-6 py-4">
+                      <div className="flex flex-col">
+                        <Link href={`/verifier/compare?pid=${r.id}`} className="text-sm font-medium text-on-surface transition-colors group-hover:text-primary">
+                          {r.name}
+                        </Link>
+                        <span className="mt-1 flex items-center gap-1 text-xs text-on-surface-variant">
+                          <Icon name="group" className="text-[14px]" /> {r.community}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex flex-col gap-1 font-mono">
+                        <span className="text-sm text-cyan-100">{num(r.area_ha)} ha</span>
+                        <span className="text-xs text-cyan-200/70">{num(r.tco2e, 0)} tCO₂e</span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      {r.confidence === "high" ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-800/50 bg-cyan-950/50 px-2.5 py-1 text-xs font-medium text-cyan-300">
+                          <Icon name="verified" className="text-[14px]" /> Tinggi
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-high px-2.5 py-1 text-xs font-medium text-on-surface-variant">
+                          <Icon name="check_circle" className="text-[14px]" /> Standar
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex flex-col gap-1.5">
+                        <span className={`flex items-center gap-1 text-xs ${r.sla_urgent ? "font-medium text-amber-400" : "text-on-surface-variant"}`}>
+                          <Icon name={r.sla_urgent ? "warning" : "schedule"} className="text-[14px]" />
+                          Sisa: {num(r.sla_hours)} jam
+                        </span>
+                        <span className={`inline-flex w-fit items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${st.tone}`}>
+                          {st.label}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {(ACTIONS[r.status] ?? []).map((a) => (
+                          <button
+                            key={a.decision}
+                            onClick={() => act(r.id, a.decision)}
+                            disabled={!!busy}
+                            className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm transition-all active:scale-95 disabled:opacity-50 ${
+                              a.primary
+                                ? "bg-primary font-bold text-on-primary hover:bg-primary-fixed"
+                                : "border border-outline-variant text-on-surface-variant hover:border-rose-500/50 hover:text-rose-400"
+                            }`}
+                          >
+                            <Icon name={a.icon} className="text-[16px]" /> {a.label}
+                          </button>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-6 py-12 text-center text-sm text-on-surface-variant">
+                    Antrian kosong — tidak ada proyek menunggu review.
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
-        </div>
-        <div className="flex items-center justify-between border-t border-outline-variant bg-surface-container-high/50 px-6 py-4 text-xs text-on-surface-variant">
-          <span>Update terakhir: Hari ini, 09:42 WIB</span>
-          <button className="flex items-center gap-1 transition-colors hover:text-primary">
-            <Icon name="refresh" className="text-[14px]" /> Muat Ulang
-          </button>
         </div>
       </div>
     </WorkspaceShell>

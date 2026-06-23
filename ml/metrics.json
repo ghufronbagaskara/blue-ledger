@@ -1,0 +1,67 @@
+{
+  "model": "RandomForestClassifier",
+  "features": [
+    "ndvi",
+    "ndwi"
+  ],
+  "n_estimators": 200,
+  "label_source": "weak",
+  "train_aois": [
+    "benoa_bali",
+    "wonorejo_surabaya"
+  ],
+  "eval_aoi": "muara_gembong",
+  "n_train_px": 120000,
+  "iou": 0.9947,
+  "f1": 0.9973,
+  "precision": 0.9947,
+  "recall": 1.0,
+  "accuracy": 1.0,
+  "train_scenes": [
+    {
+      "aoi": "benoa_bali",
+      "date": "2025-08-04",
+      "source": "sentinel-2-l2a",
+      "mangrove_px": 23885,
+      "valid_px": 109576
+    },
+    {
+      "aoi": "benoa_bali",
+      "date": "2025-03-12",
+      "source": "sentinel-2-l2a",
+      "mangrove_px": 28553,
+      "valid_px": 109572
+    },
+    {
+      "aoi": "wonorejo_surabaya",
+      "date": "2025-07-28",
+      "source": "sentinel-2-l2a",
+      "mangrove_px": 9329,
+      "valid_px": 109407
+    },
+    {
+      "aoi": "wonorejo_surabaya",
+      "date": "2025-02-15",
+      "source": "synthetic",
+      "mangrove_px": 709,
+      "valid_px": 9216
+    }
+  ],
+  "eval_scenes": [
+    {
+      "aoi": "muara_gembong",
+      "date": "2025-08-26",
+      "source": "sentinel-2-l2a",
+      "mangrove_px": 436,
+      "valid_px": 171510
+    },
+    {
+      "aoi": "muara_gembong",
+      "date": "2025-02-15",
+      "source": "synthetic",
+      "mangrove_px": 682,
+      "valid_px": 9216
+    }
+  ],
+  "generated": "2026-06-23T17:50:33"
+}

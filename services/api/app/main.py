@@ -1,0 +1,41 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from .config import settings
+from .db import close_pool, get_pool
+from .routers import auth, credits, market, mrv, projects
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await get_pool()
+    yield
+    await close_pool()
+
+
+app = FastAPI(title="BlueLedger API", version="0.1.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins.split(","),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+async def health():
+    pool = await get_pool()
+    async with pool.acquire() as c:
+        await c.execute("select 1")
+    return {"status": "ok"}
+
+
+app.include_router(auth.router)
+app.include_router(projects.router)
+app.include_router(mrv.router)
+app.include_router(credits.router)
+app.include_router(market.router)

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { Icon } from "@/components/icon";
-import { api } from "@/lib/api";
+import { BASE, api } from "@/lib/api";
 import type { Marker } from "@/components/market-map";
 
 /* Phase 6 — satellite vs field comparison. Reads ?pid (verifier picks from
@@ -31,6 +31,8 @@ function centroid(b: Compare["boundary"]): [number, number] {
   return [sx / ring.length, sy / ring.length];
 }
 const num = (n: number | null | undefined, d = 1) => (n == null ? "—" : n.toLocaleString("id-ID", { maximumFractionDigits: d }));
+const when = (s: string | null | undefined) => (s ? new Date(s).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "tanpa waktu");
+const srcOf = (url: string) => (url.startsWith("/uploads/") ? `${BASE}${url}` : url);
 
 export default function ComparePage() {
   const [pid, setPid] = useState<string | null>(null);
@@ -117,18 +119,27 @@ export default function ComparePage() {
                 <span className="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-xs text-primary">{d.field_count} bukti</span>
               </div>
               {d.field.length ? (
-                <ul className="space-y-2 text-sm">
+                <div className="grid gap-3 sm:grid-cols-2">
                   {d.field.map((f, i) => (
-                    <li key={i} className="flex items-center justify-between rounded-lg border border-outline-variant bg-surface p-3">
-                      <span className="flex items-center gap-2 text-on-surface">
-                        <Icon name="image" className="text-[16px] text-on-surface-variant" /> {f.type ?? "foto"}
-                      </span>
-                      <span className="font-mono text-xs text-on-surface-variant">
-                        {f.gps ? `${f.gps.coordinates[1].toFixed(3)}, ${f.gps.coordinates[0].toFixed(3)}` : "tanpa GPS"}
-                      </span>
-                    </li>
+                    <article key={i} className="overflow-hidden rounded-xl border border-outline-variant bg-surface">
+                      <div className="aspect-[4/3] bg-surface-container">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={srcOf(f.url)} alt={`Bukti ${f.type}`} className="h-full w-full object-cover" />
+                      </div>
+                      <div className="space-y-2 p-3 text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs capitalize text-primary">
+                            {(f.type ?? "foto").replaceAll("_", " ")}
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant">{when(f.captured_at)}</span>
+                        </div>
+                        <p className="font-mono text-xs text-on-surface-variant">
+                          {f.gps ? `${f.gps.coordinates[1].toFixed(5)}, ${f.gps.coordinates[0].toFixed(5)}` : "tanpa GPS"}
+                        </p>
+                      </div>
+                    </article>
                   ))}
-                </ul>
+                </div>
               ) : (
                 <div className="rounded-lg border border-dashed border-outline-variant p-8 text-center text-sm text-on-surface-variant">
                   Belum ada bukti lapangan (EXIF GPS). Minta komunitas unggah foto ground-truth.

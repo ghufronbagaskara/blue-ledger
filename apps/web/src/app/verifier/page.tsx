@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { Icon } from "@/components/icon";
+import { Modal } from "@/components/ui";
 import { api } from "@/lib/api";
 
 /* Ported from Stitch scr_review. Wired to /verifier/queue + the review state
@@ -41,17 +42,22 @@ export default function ReviewQueue() {
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  const [pending, setPending] = useState<{ id: string; decision: string; label: string } | null>(null);
+  const [note, setNote] = useState("");
 
   const load = useCallback(() => {
     api("/verifier/queue").then(setRows).catch((e) => setMsg(e.message));
   }, []);
   useEffect(load, [load]);
 
-  async function act(id: string, decision: string) {
+  async function act(id: string, decision: string, reviewNote = "") {
     setBusy(id + decision);
     setMsg("");
     try {
-      const r = await api(`/projects/${id}/review`, { method: "POST", body: JSON.stringify({ decision }) });
+      const r = await api(`/projects/${id}/review`, {
+        method: "POST",
+        body: JSON.stringify({ decision, note: reviewNote || undefined }),
+      });
       setMsg(`✓ ${decision} → status: ${r.status}`);
       load();
     } catch (e) {
@@ -59,6 +65,15 @@ export default function ReviewQueue() {
     } finally {
       setBusy("");
     }
+  }
+
+  function choose(id: string, decision: string, label: string) {
+    if (decision === "reject" || decision === "request_changes") {
+      setPending({ id, decision, label });
+      setNote("");
+      return;
+    }
+    act(id, decision);
   }
 
   return (
@@ -140,7 +155,7 @@ export default function ReviewQueue() {
                         {(ACTIONS[r.status] ?? []).map((a) => (
                           <button
                             key={a.decision}
-                            onClick={() => act(r.id, a.decision)}
+                            onClick={() => choose(r.id, a.decision, a.label)}
                             disabled={!!busy}
                             className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm transition-all active:scale-95 disabled:opacity-50 ${
                               a.primary
@@ -167,6 +182,51 @@ export default function ReviewQueue() {
           </table>
         </div>
       </div>
+
+      <Modal
+        open={!!pending}
+        onClose={() => setPending(null)}
+        title={pending?.label ?? "Catatan review"}
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!pending || !note.trim()) return;
+            act(pending.id, pending.decision, note.trim()).then(() => setPending(null));
+          }}
+        >
+          <label className="block">
+            <span className="mb-1 block text-sm text-on-surface-variant">
+              Alasan untuk komunitas
+            </span>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={4}
+              className="w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface outline-none focus:border-primary"
+              placeholder="Contoh: bukti GPS belum cukup rapat untuk memvalidasi area klaim."
+              required
+            />
+          </label>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPending(null)}
+              className="min-h-11 rounded-lg border border-outline-variant px-4 text-sm text-on-surface-variant hover:text-on-surface"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={!note.trim() || !!busy}
+              className="min-h-11 rounded-lg bg-primary px-4 text-sm font-bold text-on-primary disabled:opacity-50"
+            >
+              Kirim Keputusan
+            </button>
+          </div>
+        </form>
+      </Modal>
     </WorkspaceShell>
   );
 }

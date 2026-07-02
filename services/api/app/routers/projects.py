@@ -1,14 +1,18 @@
 import datetime
 import json
+import secrets
 import uuid
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from ..db import get_pool
 from ..deps import current_user, require_role
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads" / "evidence"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class ProjectIn(BaseModel):
@@ -30,6 +34,15 @@ class EvidenceIn(BaseModel):
     lat: float
     captured_at: str | None = None
     exif: dict = Field(default_factory=dict)
+
+
+def _evidence_out(row) -> dict:
+    out = dict(row)
+    out["id"] = str(out["id"])
+    out["gps"] = json.loads(out["gps"]) if out["gps"] else None
+    if "exif" in out:
+        out["exif"] = json.loads(out["exif"]) if out["exif"] else {}
+    return out
 
 
 async def _get_or_create_org(c, user_id: uuid.UUID) -> uuid.UUID:
@@ -190,10 +203,52 @@ async def add_evidence(
                returning id,type,url,ST_AsGeoJSON(gps) as gps,captured_at""",
             pid, body.type, body.url, body.lng, body.lat, json.dumps(body.exif), captured,
         )
-    out = dict(row)
-    out["id"] = str(out["id"])
-    out["gps"] = json.loads(out["gps"]) if out["gps"] else None
-    return out
+    return _evidence_out(row)
+
+
+@router.post("/{pid}/evidence/upload")
+async def upload_evidence(
+    pid: uuid.UUID,
+    type: str = Form("photo"),
+    lng: float = Form(...),
+    lat: float = Form(...),
+    captured_at: str | None = Form(None),
+    file: UploadFile = File(...),
+    user: dict = Depends(require_role("community")),
+):
+    if file.content_type and not file.content_type.startswith("image/"):
+        raise HTTPException(400, "only image uploads are allowed")
+    raw = await file.read()
+    if len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(400, "file too large (max 5MB)")
+    try:
+        captured = (
+            datetime.datetime.fromisoformat(captured_at.replace("Z", "+00:00"))
+            if captured_at else None
+        )
+    except ValueError:
+        raise HTTPException(400, "invalid captured_at")
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        ext = ".jpg"
+    uid = uuid.UUID(user["id"])
+    pool = await get_pool()
+    async with pool.acquire() as c:
+        await _assert_owner(c, pid, uid)
+        name = f"{pid}-{secrets.token_hex(8)}{ext}"
+        path = UPLOAD_DIR / name
+        path.write_bytes(raw)
+        url = f"/uploads/evidence/{name}"
+        row = await c.fetchrow(
+            """insert into project_evidences(project_id,type,url,gps,exif,captured_at)
+               values($1,$2,$3,ST_SetSRID(ST_MakePoint($4,$5),4326),$6,$7)
+               returning id,type,url,ST_AsGeoJSON(gps) as gps,exif,captured_at""",
+            pid, type, url, lng, lat,
+            json.dumps({"source": "community-field-upload", "filename": file.filename,
+                        "content_type": file.content_type, "bytes": len(raw)}),
+            captured,
+        )
+    return _evidence_out(row)
 
 
 @router.get("/{pid}/evidence")
@@ -209,9 +264,27 @@ async def list_evidence(pid: uuid.UUID, user: dict = Depends(current_user)):
         )
     out = []
     for r in rows:
-        item = dict(r)
-        item["id"] = str(item["id"])
-        item["gps"] = json.loads(item["gps"]) if item["gps"] else None
-        item["exif"] = json.loads(item["exif"]) if item["exif"] else {}
-        out.append(item)
+        out.append(_evidence_out(r))
     return out
+
+
+@router.delete("/{pid}/evidence/{evidence_id}")
+async def delete_evidence(
+    pid: uuid.UUID, evidence_id: uuid.UUID, user: dict = Depends(require_role("community"))
+):
+    uid = uuid.UUID(user["id"])
+    pool = await get_pool()
+    async with pool.acquire() as c:
+        await _assert_owner(c, pid, uid)
+        url = await c.fetchval(
+            "delete from project_evidences where id=$1 and project_id=$2 returning url",
+            evidence_id, pid)
+    if not url:
+        raise HTTPException(404, "evidence not found")
+    if url.startswith("/uploads/evidence/"):
+        path = UPLOAD_DIR / Path(url).name
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return {"deleted": str(evidence_id)}

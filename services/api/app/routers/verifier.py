@@ -81,6 +81,8 @@ class ReviewIn(BaseModel):
 async def review(pid: uuid.UUID, body: ReviewIn, user: dict = Depends(VERIFIER)):
     if body.decision not in TRANSITIONS:
         raise HTTPException(400, f"unknown decision (use {list(TRANSITIONS)})")
+    if body.decision in ("reject", "request_changes") and not (body.note or "").strip():
+        raise HTTPException(400, "note is required for reject/request_changes")
     allowed, new_status, confidence = TRANSITIONS[body.decision]
     uid = uuid.UUID(user["id"])
     pool = await get_pool()

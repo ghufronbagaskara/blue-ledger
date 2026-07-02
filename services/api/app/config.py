@@ -16,5 +16,14 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"  # fallback: llama-3.3-70b-versatile
 
+    # Payment gateway. `internal` keeps the demo offline-safe; `midtrans`
+    # attempts Midtrans Core API and falls back to simulator instructions if
+    # keys are absent.
+    payment_gateway: str = "internal"  # internal | midtrans
+    payment_environment: str = "sandbox"  # sandbox | production
+    midtrans_server_key: str = ""
+    midtrans_client_key: str = ""
+    midtrans_bank: str = "bca"
+
 
 settings = Settings()

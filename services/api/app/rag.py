@@ -1,9 +1,8 @@
 """RAG helpers for the AI Copilot — pure, testable bits kept out of the router.
 
-Retrieval has two modes: vector (Gemini embeddings + pgvector cosine) when a
-key is set, else a keyword overlap fallback so the demo answers offline. The
-prompt forces grounding: answer only from context, cite project names, refuse
-when the context is silent.
+Groq is used only for generation; retrieval is keyword overlap over registry
+summaries stored in the embeddings table. The prompt forces grounding: answer
+only from context, cite project names, refuse when the context is silent.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 -- Phase 3 columns for an EXISTING database (fresh DBs get these from
 -- db/init/02-schema.sql automatically). Idempotent — safe to re-run.
---   docker compose exec -T db psql -U bl bleledger < db/migrations/01-phase3.sql
+--   docker compose exec -T db psql -U bleledger bleledger < db/migrations/01-phase3.sql
 
 alter table credits add column if not exists quantity numeric not null default 1;
 alter table credits add column if not exists retired_at timestamptz;

@@ -65,7 +65,7 @@ const SORTS: { key: Sort; label: string }[] = [
   { key: "price-desc", label: "Harga tertinggi" },
 ];
 
-function ListingCard({ p, onBuy, busy }: { p: Listing; onBuy: (s: string) => void; busy: boolean }) {
+function ListingCard({ p, onBuy, busy }: { p: Listing; onBuy: (s: string, simulate: boolean) => void; busy: boolean }) {
   return (
     <div className="glass-panel group overflow-hidden rounded-xl transition-colors duration-300 hover:border-primary/50">
       <div className="relative h-32 w-full">
@@ -116,14 +116,23 @@ function ListingCard({ p, onBuy, busy }: { p: Listing; onBuy: (s: string) => voi
             <Icon name={p.impactIcon} className="text-[18px] text-secondary" />
             <span className="text-xs">{p.impact}</span>
           </div>
-          <button
-            onClick={() => p.serial && onBuy(p.serial)}
-            disabled={!p.serial || busy}
-            title={p.serial ? "" : "Listing demo — terbitkan kredit dulu di MRV Studio"}
-            className="shrink-0 rounded-lg bg-primary px-6 py-2 text-sm font-semibold text-on-primary shadow-[0_0_15px_rgba(212,175,55,0.3)] transition-colors hover:bg-primary-fixed disabled:opacity-50"
-          >
-            {busy ? "…" : "Beli"}
-          </button>
+          <div className="flex shrink-0 flex-col gap-2">
+            <button
+              onClick={() => p.serial && onBuy(p.serial, true)}
+              disabled={!p.serial || busy}
+              title={p.serial ? "" : "Listing demo — terbitkan kredit dulu di MRV Studio"}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary shadow-[0_0_15px_rgba(212,175,55,0.3)] transition-colors hover:bg-primary-fixed disabled:opacity-50"
+            >
+              {busy ? "…" : "Beli Instan"}
+            </button>
+            <button
+              onClick={() => p.serial && onBuy(p.serial, false)}
+              disabled={!p.serial || busy}
+              className="rounded-lg border border-cyan/30 px-4 py-2 text-xs font-medium text-cyan transition-colors hover:bg-cyan/10 disabled:opacity-50"
+            >
+              Gateway
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -148,15 +157,20 @@ export default function Marketplace() {
       .catch((e) => setErr(e instanceof Error ? e.message : "Gagal memuat listing"));
   }, []);
 
-  async function buy(serial: string) {
+  async function buy(serial: string, simulate: boolean) {
     setBusy(serial);
     setMsg("");
     try {
       const r = await api("/market/checkout", {
         method: "POST",
-        body: JSON.stringify({ serials: [serial], simulate: true }),
+        body: JSON.stringify({ serials: [serial], simulate }),
       });
-      setMsg(`✓ Berhasil beli ${serial} — Rp ${Number(r.total).toLocaleString("id-ID")}. Sertifikat terbit, cek dashboard dampak.`);
+      if (r.status === "paid") {
+        setMsg(`✓ Berhasil beli ${serial} — Rp ${Number(r.total).toLocaleString("id-ID")}. Sertifikat terbit, cek dashboard dampak.`);
+      } else {
+        const ins = r.payment?.instructions;
+        setMsg(`Menunggu pembayaran ${serial} — Rp ${Number(r.total).toLocaleString("id-ID")}. ${ins?.bank ? `${ins.bank} VA ${ins.va_number}` : "Instruksi gateway dibuat."}`);
+      }
       const rows: ApiListing[] = await api("/market/listings").catch(() => []);
       setCards(rows.map(toCard));
     } catch (e) {

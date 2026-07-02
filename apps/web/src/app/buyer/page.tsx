@@ -29,6 +29,7 @@ const SDG_DEFAULT: [string, string][] = [["13", "#4C9F38"], ["14", "#0A97D9"]];
 
 type Impact = { tco2e_offset: number; area_ha: number; contribution_value: number; projects_supported: number };
 type Cert = { serial: string; project: string; quantity: number; status: string; created_at: string };
+type Order = { id: string; total: number; status: string; payment_ref: string | null; items: number; projects: string; created_at: string };
 
 const intf = (n: number) => Math.round(n).toLocaleString("id-ID");
 const oneDec = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 1 });
@@ -38,14 +39,16 @@ const monthLabel = (iso: string) =>
 export default function ImpactDashboard() {
   const [impact, setImpact] = useState<Impact | null>(null);
   const [certs, setCerts] = useState<Cert[] | null>(null);
+  const [orders, setOrders] = useState<Order[] | null>(null);
   const [err, setErr] = useState("");
   const [range, setRange] = useState<"1Y" | "ALL">("ALL");
 
   useEffect(() => {
-    Promise.all([api("/buyer/impact"), api("/buyer/certificates")])
-      .then(([i, c]) => {
+    Promise.all([api("/buyer/impact"), api("/buyer/certificates"), api("/buyer/orders")])
+      .then(([i, c, o]) => {
         setImpact(i);
         setCerts(c);
+        setOrders(o);
       })
       .catch((e) => setErr(e instanceof Error ? e.message : "Gagal memuat dashboard buyer"));
   }, []);
@@ -159,6 +162,41 @@ export default function ImpactDashboard() {
             <MarketMap markers={MARKERS} />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-surface-container-high via-transparent to-transparent" />
           </div>
+        </div>
+      </div>
+
+      <div className="mb-8 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-high">
+        <div className="flex items-center justify-between border-b border-outline-variant p-6">
+          <h3 className="font-headline text-lg font-bold text-on-surface">Aktivitas Transaksi</h3>
+          <Link href="/buyer/marketplace" className="text-sm font-medium text-primary hover:opacity-80">
+            Buka Marketplace
+          </Link>
+        </div>
+        <div className="divide-y divide-outline-variant/50">
+          {orders === null ? (
+            <div className="p-6"><Skeleton className="h-20" /></div>
+          ) : orders.length === 0 ? (
+            <div className="p-6 text-sm text-on-surface-variant">Belum ada transaksi.</div>
+          ) : (
+            orders.slice(0, 5).map((o) => {
+              const tone =
+                o.status === "paid" ? "border-cyan/20 bg-cyan/10 text-cyan" :
+                o.status === "pending" ? "border-amber-500/20 bg-amber-500/10 text-amber-300" :
+                "border-rose-500/20 bg-rose-500/10 text-rose-300";
+              return (
+                <div key={o.id} className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-on-surface">{o.projects}</p>
+                    <p className="mt-1 font-mono text-xs text-on-surface-variant">{o.payment_ref ?? o.id.slice(0, 8)} · {o.items} item</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-semibold text-on-surface">Rp {Number(o.total).toLocaleString("id-ID")}</span>
+                    <span className={`rounded-full border px-2.5 py-0.5 text-xs capitalize ${tone}`}>{o.status}</span>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
 

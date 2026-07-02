@@ -5,13 +5,11 @@ import { WorkspaceShell } from "@/components/workspace-shell";
 import { Icon } from "@/components/icon";
 import { AreaTrend } from "@/components/charts";
 import { ErrorState } from "@/components/states";
-import { api } from "@/lib/api";
+import { api, apiBlob } from "@/lib/api";
 
 /* Stitch scr_esg — ESG report builder. Controlled config form drives the A4
-   live preview from real /buyer/impact + /buyer/certificates. Export: CSV via
-   Blob (real); PDF via the browser print dialog.
-   ponytail: print() instead of a server-rendered PDF — add server render only
-   if pixel-perfect output is required. */
+   live preview from real /buyer/impact + /buyer/certificates. Export: PDF via
+   backend ReportLab endpoint; CSV/Excel via Blob. */
 
 type Impact = { tco2e_offset: number; area_ha: number; contribution_value: number; projects_supported: number };
 type Cert = { serial: string; project: string; quantity: number; status: string; created_at: string };
@@ -99,9 +97,18 @@ export default function EsgReport() {
     });
   }
 
-  function exportReport() {
+  async function exportReport() {
     if (!retirements.length) return;
-    if (format === "PDF") { window.print(); return; }
+    if (format === "PDF") {
+      const blob = await apiBlob("/buyer/esg/report.pdf");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "blueledger-esg-report.pdf";
+      a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
     const header = ["Proyek", "Tanggal", "Volume (tCO₂e)", ...(showSerial ? ["Serial"] : [])];
     const lines = [header.map(csvCell).join(",")];
     for (const r of retirements) {
@@ -214,7 +221,7 @@ export default function EsgReport() {
               <Icon name="download" /> Ekspor Laporan ({format})
             </button>
             <p className="mt-3 text-center text-xs text-on-surface-variant">
-              {format === "PDF" ? "Membuka dialog cetak / simpan PDF." : "Mengunduh berkas data retirement."}
+              {format === "PDF" ? "Mengunduh PDF resmi dari API." : "Mengunduh berkas data retirement."}
             </p>
           </div>
         </aside>

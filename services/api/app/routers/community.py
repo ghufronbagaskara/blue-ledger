@@ -41,6 +41,108 @@ async def _earnings(c, org: uuid.UUID) -> float:
 
 
 # ── Wallet / payout ──────────────────────────────────────────────────────────
+@router.get("/dashboard")
+async def dashboard(user: dict = Depends(require_role("community"))):
+    uid = uuid.UUID(user["id"])
+    pool = await get_pool()
+    async with pool.acquire() as c:
+        org = await _get_or_create_org(c, uid)
+        profile = await c.fetchrow(
+            """select coalesce(p.display_name,u.email) as display_name, u.email,
+                      o.name as org_name, o.kyc_status
+               from users u
+               left join profiles p on p.user_id=u.id
+               left join organizations o on o.owner_id=u.id and o.type='community'
+               where u.id=$1""", uid)
+        earned = await _earnings(c, org)
+        pend = _num(await c.fetchval(
+            "select coalesce(sum(amount),0) from payouts where org_id=$1 and status='pending'", org))
+        paid = _num(await c.fetchval(
+            "select coalesce(sum(amount),0) from payouts where org_id=$1 and status='paid'", org))
+        projects = await c.fetch(
+            """select p.id, p.name, p.status, p.activity_type, p.confidence_level,
+                      g.area_ha,
+                      coalesce(ev.evidence_count,0) as evidence_count,
+                      coalesce(al.open_alerts,0) as open_alerts,
+                      res.mangrove_area_ha, res.ndvi_mean, res.health_class, res.tco2e,
+                      run.run_at
+               from projects p
+               left join project_geometries g on g.project_id=p.id
+               left join lateral (
+                   select count(*) as evidence_count from project_evidences e where e.project_id=p.id
+               ) ev on true
+               left join lateral (
+                   select count(*) as open_alerts from mrv_alerts a
+                   where a.project_id=p.id and a.status='open'
+               ) al on true
+               left join lateral (
+                   select r.id, r.run_at from mrv_runs r
+                   where r.project_id=p.id order by r.run_at desc limit 1
+               ) run on true
+               left join mrv_results res on res.mrv_run_id=run.id
+               where p.owner_org_id=$1
+               order by p.created_at desc""", org)
+        alerts = await c.fetch(
+            """select a.id, a.type, a.severity, a.delta, a.detected_at, a.status, p.name as project
+               from mrv_alerts a join projects p on p.id=a.project_id
+               where p.owner_org_id=$1 and a.status='open'
+               order by a.detected_at desc limit 5""", org)
+        sales = await c.fetch(
+            """select date_trunc('month', o.created_at)::date as month, coalesce(sum(oi.price),0) as amount
+               from order_items oi
+               join orders o on o.id=oi.order_id and o.status='paid'
+               join credits cr on cr.id=oi.credit_id
+               join credit_batches b on b.id=cr.batch_id
+               join projects p on p.id=b.project_id
+               where p.owner_org_id=$1
+               group by 1 order by 1 asc""", org)
+
+    total_area = sum(_num(r["area_ha"] or 0) for r in projects)
+    total_tco2e = sum(_num(r["tco2e"] or 0) for r in projects)
+    open_alerts = sum(int(r["open_alerts"] or 0) for r in projects)
+    evidence_count = sum(int(r["evidence_count"] or 0) for r in projects)
+    analyzed = sum(1 for r in projects if r["run_at"])
+    project_rows = [{
+        "id": str(r["id"]),
+        "name": r["name"],
+        "status": r["status"],
+        "activity_type": r["activity_type"],
+        "confidence": r["confidence_level"],
+        "area_ha": round(_num(r["area_ha"] or 0), 2),
+        "mangrove_area_ha": round(_num(r["mangrove_area_ha"] or 0), 2),
+        "ndvi": _num(r["ndvi_mean"]),
+        "health": r["health_class"],
+        "tco2e": round(_num(r["tco2e"] or 0), 2),
+        "evidence_count": int(r["evidence_count"] or 0),
+        "open_alerts": int(r["open_alerts"] or 0),
+        "last_mrv_at": _iso(r["run_at"]),
+    } for r in projects]
+    return {
+        "profile": {
+            "display_name": profile["display_name"] if profile else user["email"],
+            "email": profile["email"] if profile else user["email"],
+            "org_name": (profile["org_name"] if profile else None) or "Komunitas",
+            "kyc_status": (profile["kyc_status"] if profile else None) or "pending",
+        },
+        "kpis": {
+            "balance": round(earned - pend - paid, 2),
+            "pending_payout": round(pend, 2),
+            "total_tco2e": round(total_tco2e, 2),
+            "area_ha": round(total_area, 2),
+            "projects": len(project_rows),
+            "analyzed_projects": analyzed,
+            "evidence_count": evidence_count,
+            "open_alerts": open_alerts,
+        },
+        "projects": project_rows,
+        "alerts": [{"id": str(r["id"]), "project": r["project"], "type": r["type"],
+                    "severity": r["severity"], "delta": _num(r["delta"]),
+                    "status": r["status"], "at": _iso(r["detected_at"])} for r in alerts],
+        "revenue_series": [{"month": r["month"].strftime("%b %Y"), "amount": _num(r["amount"])}
+                           for r in sales],
+    }
+
+
 @router.get("/wallet")
 async def wallet(user: dict = Depends(require_role("community"))):
     uid = uuid.UUID(user["id"])

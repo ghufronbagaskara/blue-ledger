@@ -171,6 +171,122 @@ async def registry(limit: int = 50):
              "hash": r["hash"], "issued_at": _iso(r["issued_at"])} for r in rows]
 
 
+# ── Public project registry (read-only — feeds the public showcase pages) ─────
+# Only projects past the gate are publicly listed; draft/submitted stay private.
+_PUBLIC_STATUSES = ["verified", "active", "monitoring"]
+
+
+@router.get("/registry/stats")
+async def registry_stats():
+    """Headline numbers for the landing + explorer KPI panels."""
+    pool = await get_pool()
+    async with pool.acquire() as c:
+        row = await c.fetchrow(
+            """select coalesce(sum(g.area_ha),0) as area_ha,
+                      count(distinct p.id) as projects,
+                      count(distinct p.owner_org_id) as partners
+               from projects p
+               left join project_geometries g on g.project_id=p.id
+               where p.status = any($1::text[])""", _PUBLIC_STATUSES)
+        tco2e = await c.fetchval(
+            """select coalesce(sum(cr.quantity),0) from credits cr
+               join credit_batches b on b.id=cr.batch_id
+               join projects p on p.id=b.project_id
+               where p.status = any($1::text[])""", _PUBLIC_STATUSES)
+    return {"area_ha": round(_num(row["area_ha"]), 1), "projects": row["projects"],
+            "partners": row["partners"], "tco2e": _num(tco2e)}
+
+
+@router.get("/registry/projects")
+async def registry_projects():
+    """Public project list — explorer markers/featured + landing showcase."""
+    pool = await get_pool()
+    async with pool.acquire() as c:
+        rows = await c.fetch(
+            """select p.id, p.name, p.activity_type, p.status, p.price_per_tco2e,
+                      p.confidence_level, g.area_ha,
+                      ST_Y(ST_Centroid(g.boundary)) as lat,
+                      ST_X(ST_Centroid(g.boundary)) as lng,
+                      mr.ndvi_mean, mr.health_class,
+                      (select coalesce(sum(cr.quantity),0) from credits cr
+                         join credit_batches b on b.id=cr.batch_id
+                         where b.project_id=p.id and cr.status='available') as available_tco2e,
+                      (select e.url from project_evidences e
+                         where e.project_id=p.id order by e.captured_at desc nulls last limit 1) as hero
+               from projects p
+               left join project_geometries g on g.project_id=p.id
+               left join lateral (
+                 select res.ndvi_mean, res.health_class
+                 from mrv_runs r join mrv_results res on res.mrv_run_id=r.id
+                 where r.project_id=p.id order by r.run_at desc limit 1
+               ) mr on true
+               where p.status = any($1::text[])
+               order by available_tco2e desc, p.created_at desc""", _PUBLIC_STATUSES)
+    return [{"id": str(r["id"]), "name": r["name"], "activity_type": r["activity_type"],
+             "status": r["status"], "confidence": r["confidence_level"],
+             "area_ha": _num(r["area_ha"]), "ndvi": _num(r["ndvi_mean"]),
+             "health_class": r["health_class"], "available_tco2e": _num(r["available_tco2e"]),
+             "price_per_tco2e": _num(r["price_per_tco2e"]),
+             "lat": _num(r["lat"]), "lng": _num(r["lng"]), "hero": r["hero"]} for r in rows]
+
+
+@router.get("/registry/projects/{pid}")
+async def registry_project(pid: uuid.UUID):
+    """Public project detail — feeds the shareable /project/{id} page."""
+    pool = await get_pool()
+    async with pool.acquire() as c:
+        p = await c.fetchrow(
+            """select p.id, p.name, p.description, p.activity_type, p.status, p.methodology,
+                      p.confidence_level, p.price_per_tco2e, p.species,
+                      g.area_ha, ST_AsGeoJSON(g.boundary) as boundary,
+                      ST_Y(ST_Centroid(g.boundary)) as lat, ST_X(ST_Centroid(g.boundary)) as lng,
+                      o.name as org
+               from projects p
+               left join project_geometries g on g.project_id=p.id
+               left join organizations o on o.id=p.owner_org_id
+               where p.id=$1 and p.status = any($2::text[])""", pid, _PUBLIC_STATUSES)
+        if not p:
+            raise HTTPException(404, "project not found")
+        mr = await c.fetchrow(
+            """select res.ndvi_mean, res.health_class, res.mangrove_area_ha,
+                      res.tco2e, res.tco2e_low, res.tco2e_high
+               from mrv_runs r join mrv_results res on res.mrv_run_id=r.id
+               where r.project_id=$1 order by r.run_at desc limit 1""", pid)
+        ts = await c.fetch(
+            """select date, area_ha, ndvi_mean from mrv_timeseries
+               where project_id=$1 order by date""", pid)
+        photos = await c.fetch(
+            """select url, type, captured_at from project_evidences
+               where project_id=$1 order by captured_at desc nulls last limit 12""", pid)
+        batch = await c.fetchrow(
+            "select vintage_year from credit_batches where project_id=$1 order by issued_at desc limit 1", pid)
+        avail = await c.fetchval(
+            """select coalesce(sum(cr.quantity),0) from credits cr
+               join credit_batches b on b.id=cr.batch_id
+               where b.project_id=$1 and cr.status='available'""", pid)
+    return {
+        "id": str(p["id"]), "name": p["name"], "description": p["description"],
+        "activity_type": p["activity_type"], "status": p["status"],
+        "methodology": p["methodology"], "confidence": p["confidence_level"],
+        "price_per_tco2e": _num(p["price_per_tco2e"]), "species": p["species"], "org": p["org"],
+        "area_ha": _num(p["area_ha"]),
+        "boundary": json.loads(p["boundary"]) if p["boundary"] else None,
+        "lat": _num(p["lat"]), "lng": _num(p["lng"]),
+        "ndvi": _num(mr["ndvi_mean"]) if mr else None,
+        "health_class": mr["health_class"] if mr else None,
+        "mangrove_area_ha": _num(mr["mangrove_area_ha"]) if mr else None,
+        "tco2e": _num(mr["tco2e"]) if mr else None,
+        "tco2e_low": _num(mr["tco2e_low"]) if mr else None,
+        "tco2e_high": _num(mr["tco2e_high"]) if mr else None,
+        "available_tco2e": _num(avail),
+        "vintage": batch["vintage_year"] if batch else None,
+        "timeseries": [{"date": _iso(t["date"]), "area_ha": _num(t["area_ha"]),
+                        "ndvi": _num(t["ndvi_mean"])} for t in ts],
+        "photos": [{"url": ph["url"], "type": ph["type"], "captured_at": _iso(ph["captured_at"])}
+                   for ph in photos],
+    }
+
+
 @router.get("/registry/verify/{serial}")
 async def verify_serial(serial: str):
     pool = await get_pool()

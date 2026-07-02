@@ -23,6 +23,15 @@ class GeometryIn(BaseModel):
     geometry: dict  # GeoJSON Polygon
 
 
+class EvidenceIn(BaseModel):
+    type: str = "field_photo"
+    url: str
+    lng: float
+    lat: float
+    captured_at: str | None = None
+    exif: dict = Field(default_factory=dict)
+
+
 async def _get_or_create_org(c, user_id: uuid.UUID) -> uuid.UUID:
     org = await c.fetchval(
         "select id from organizations where owner_id=$1 and type='community' limit 1", user_id
@@ -50,6 +59,18 @@ async def _assert_owner(c, pid: uuid.UUID, uid: uuid.UUID) -> None:
     )
     if not owns:
         raise HTTPException(404, "project not found")
+
+
+async def _assert_can_view_evidence(c, pid: uuid.UUID, user: dict) -> None:
+    if user["role"] in ("verifier", "admin"):
+        exists = await c.fetchval("select 1 from projects where id=$1", pid)
+        if not exists:
+            raise HTTPException(404, "project not found")
+        return
+    if user["role"] == "community":
+        await _assert_owner(c, pid, uuid.UUID(user["id"]))
+        return
+    raise HTTPException(403, "forbidden")
 
 
 @router.post("")
@@ -146,3 +167,51 @@ async def submit_project(pid: uuid.UUID, user: dict = Depends(require_role("comm
     if not status:
         raise HTTPException(409, "project not in draft")
     return {"status": status}
+
+
+@router.post("/{pid}/evidence")
+async def add_evidence(
+    pid: uuid.UUID, body: EvidenceIn, user: dict = Depends(require_role("community"))
+):
+    uid = uuid.UUID(user["id"])
+    try:
+        captured = (
+            datetime.datetime.fromisoformat(body.captured_at.replace("Z", "+00:00"))
+            if body.captured_at else None
+        )
+    except ValueError:
+        raise HTTPException(400, "invalid captured_at")
+    pool = await get_pool()
+    async with pool.acquire() as c:
+        await _assert_owner(c, pid, uid)
+        row = await c.fetchrow(
+            """insert into project_evidences(project_id,type,url,gps,exif,captured_at)
+               values($1,$2,$3,ST_SetSRID(ST_MakePoint($4,$5),4326),$6,$7)
+               returning id,type,url,ST_AsGeoJSON(gps) as gps,captured_at""",
+            pid, body.type, body.url, body.lng, body.lat, json.dumps(body.exif), captured,
+        )
+    out = dict(row)
+    out["id"] = str(out["id"])
+    out["gps"] = json.loads(out["gps"]) if out["gps"] else None
+    return out
+
+
+@router.get("/{pid}/evidence")
+async def list_evidence(pid: uuid.UUID, user: dict = Depends(current_user)):
+    pool = await get_pool()
+    async with pool.acquire() as c:
+        await _assert_can_view_evidence(c, pid, user)
+        rows = await c.fetch(
+            """select id,type,url,ST_AsGeoJSON(gps) as gps,exif,captured_at
+               from project_evidences where project_id=$1
+               order by captured_at desc nulls last, id desc""",
+            pid,
+        )
+    out = []
+    for r in rows:
+        item = dict(r)
+        item["id"] = str(item["id"])
+        item["gps"] = json.loads(item["gps"]) if item["gps"] else None
+        item["exif"] = json.loads(item["exif"]) if item["exif"] else {}
+        out.append(item)
+    return out

@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .db import close_pool, get_pool
-from .routers import auth, community, copilot, credits, market, mrv, projects, verifier
+from .routers import auth, community, copilot, credits, market, mrv, notifications, projects, verifier
 
 
 @asynccontextmanager
@@ -42,3 +42,4 @@ app.include_router(market.router)
 app.include_router(community.router)
 app.include_router(copilot.router)
 app.include_router(verifier.router)
+app.include_router(notifications.router)

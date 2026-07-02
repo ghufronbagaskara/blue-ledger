@@ -20,6 +20,17 @@ const STYLE = {
 
 export type Marker = { lng: number; lat: number; type: "konservasi" | "restorasi"; name: string };
 
+function markerCollection(markers: Marker[]): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: markers.map((mk) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [mk.lng, mk.lat] },
+      properties: { type: mk.type, name: mk.name },
+    })),
+  };
+}
+
 export function MarketMap({ markers }: { markers: Marker[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -36,14 +47,7 @@ export function MarketMap({ markers }: { markers: Marker[] }) {
     m.on("load", () => {
       m.addSource("nodes", {
         type: "geojson",
-        data: {
-          type: "FeatureCollection",
-          features: markers.map((mk) => ({
-            type: "Feature",
-            geometry: { type: "Point", coordinates: [mk.lng, mk.lat] },
-            properties: { type: mk.type, name: mk.name },
-          })),
-        },
+        data: markerCollection([]),
       });
       const color = ["match", ["get", "type"], "restorasi", "#38bdf8", "#d4af37"] as const;
       // glow halo + core dot
@@ -67,6 +71,17 @@ export function MarketMap({ markers }: { markers: Marker[] }) {
       m.remove();
       mapRef.current = null;
     };
+  }, []);
+
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m) return;
+    const update = () => {
+      const src = m.getSource("nodes") as maplibregl.GeoJSONSource | undefined;
+      if (src) src.setData(markerCollection(markers));
+    };
+    if (m.isStyleLoaded()) update();
+    else m.once("load", update);
   }, [markers]);
 
   return <div ref={ref} className="absolute inset-0 h-full w-full" />;

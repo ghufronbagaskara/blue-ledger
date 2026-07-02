@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
 /* BlueLedger — Ocean Ink + Gold (dark, elegant).
@@ -42,11 +43,11 @@
   --color-gold: #d4af37;
   --color-gold-600: #b8932f;
 
-  --font-display: var(--font-space-grotesk);
-  --font-headline: var(--font-space-grotesk);
-  --font-body: var(--font-inter);
-  --font-label: var(--font-inter);
-  --font-sans: var(--font-inter);
+  --font-display: "Space Grotesk", "Trebuchet MS", sans-serif;
+  --font-headline: "Space Grotesk", "Trebuchet MS", sans-serif;
+  --font-body: "Outfit", "Segoe UI", sans-serif;
+  --font-label: "Outfit", "Segoe UI", sans-serif;
+  --font-sans: "Outfit", "Segoe UI", sans-serif;
 
   --radius-xl: 12px;
 }
@@ -102,6 +103,12 @@ body {
   background: linear-gradient(90deg, transparent, rgba(212, 175, 55, 0.5), transparent);
   z-index: 0;
   transform: translateY(-50%);
+}
+@keyframes scan {
+  0% { transform: translateY(-35%); opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(420%); opacity: 0; }
 }
 @media (max-width: 768px) {
   .flow-line {

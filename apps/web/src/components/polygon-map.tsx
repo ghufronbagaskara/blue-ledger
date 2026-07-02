@@ -46,7 +46,10 @@ export function PolygonMap({
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const cb = useRef(onAddPoint);
-  cb.current = onAddPoint;
+
+  useEffect(() => {
+    cb.current = onAddPoint;
+  }, [onAddPoint]);
 
   useEffect(() => {
     if (!ref.current || mapRef.current) return;

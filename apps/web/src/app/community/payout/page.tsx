@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AreaTrend } from "@/components/charts";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { Icon } from "@/components/icon";
 import { api } from "@/lib/api";
+import { Modal } from "@/components/ui";
+import { ErrorState, Skeleton } from "@/components/states";
 
-/* Ported from Stitch scr_payout. Hero numbers + transactions wired to
-   /community/wallet (real revenue from buyer purchases); chart stays
-   decorative. Falls back to mock when the wallet is empty. */
+/* Ported from Stitch scr_payout. Hero numbers, transactions, withdrawal modal,
+   and revenue chart are wired to /community/wallet + /community/payout. */
 
 const METHODS = [
   { name: "Bank BCA", masked: "**** **** 8921", badge: "Utama", logo: "BCA", logoBg: "bg-blue-900", dim: false },
@@ -19,11 +21,6 @@ type Tx = {
   date: string; desc: string; icon: string; iconTone: "neutral" | "gold" | "error";
   ref: string; status: "Berhasil" | "Diproses" | "Gagal"; amount: string; failed?: boolean;
 };
-const MOCK_TXNS: Tx[] = [
-  { date: "24 Jun 2026, 14:30", desc: "Penjualan Kredit (Proyek A)", icon: "sell", iconTone: "neutral", ref: "TRX-99281-A", status: "Berhasil", amount: "+ Rp 4.500.000" },
-  { date: "22 Jun 2026, 09:15", desc: "Payout ke BCA ****8921", icon: "account_balance", iconTone: "gold", ref: "WD-77123-X", status: "Diproses", amount: "- Rp 2.100.000" },
-  { date: "18 Jun 2026, 11:20", desc: "Penjualan Kredit (Proyek B)", icon: "sell", iconTone: "neutral", ref: "TRX-99280-B", status: "Berhasil", amount: "+ Rp 1.250.000" },
-];
 
 type ApiTx = { kind: string; desc: string; amount: number; status: string; date: string };
 type Wallet = { earned: number; pending: number; withdrawn: number; balance: number; txns: ApiTx[] };
@@ -57,33 +54,73 @@ function toTx(t: ApiTx, i: number): Tx {
 export default function PayoutPage() {
   const [w, setW] = useState<Wallet | null>(null);
   const [busy, setBusy] = useState(false);
+  const [modal, setModal] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState("Bank BCA");
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
 
   const load = useCallback(() => {
-    api("/community/wallet").then(setW).catch(() => {});
+    setErr("");
+    api("/community/wallet")
+      .then(setW)
+      .catch((e) => setErr(e instanceof Error ? e.message : "Gagal memuat wallet"));
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => {
+    // Initial wallet hydration from the API.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
 
   async function withdraw() {
     const max = w?.balance ?? 0;
-    const raw = window.prompt(`Jumlah penarikan (saldo tersedia Rp ${rp(max)})`, String(Math.floor(max)));
-    if (!raw) return;
-    const amount = Number(raw.replace(/\D/g, ""));
-    if (!amount) return;
+    const requested = Number(amount.replace(/\D/g, ""));
+    if (!requested) {
+      setMsg("Masukkan jumlah penarikan.");
+      return;
+    }
+    if (requested > max) {
+      setMsg(`Saldo tidak cukup. Maksimum Rp ${rp(max)}.`);
+      return;
+    }
     setBusy(true);
+    setMsg("");
     try {
-      await api("/community/payout", { method: "POST", body: JSON.stringify({ amount, simulate: true }) });
+      await api("/community/payout", { method: "POST", body: JSON.stringify({ amount: requested, method, simulate: true }) });
+      setModal(false);
+      setAmount("");
       load();
     } catch (e) {
-      window.alert(e instanceof Error ? e.message : "Gagal");
+      setMsg(e instanceof Error ? e.message : "Gagal mengajukan penarikan");
     } finally {
       setBusy(false);
     }
   }
 
-  const balance = w ? rp(w.balance) : "12.450.000";
-  const pending = w ? rp(w.pending) : "2.100.000";
-  const withdrawn = w ? rp(w.withdrawn) : "45.800.000";
-  const txns: Tx[] = w && w.txns.length ? w.txns.map(toTx) : MOCK_TXNS;
+  if (err) return <WorkspaceShell role="community"><ErrorState message={err} onRetry={load} /></WorkspaceShell>;
+  if (!w) {
+    return (
+      <WorkspaceShell role="community">
+        <div className="space-y-6" aria-busy="true" aria-live="polite">
+          <Skeleton className="h-64" />
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <Skeleton className="h-80 lg:col-span-2" />
+            <Skeleton className="h-80" />
+          </div>
+        </div>
+      </WorkspaceShell>
+    );
+  }
+
+  const balance = rp(w.balance);
+  const pending = rp(w.pending);
+  const withdrawn = rp(w.withdrawn);
+  const txns: Tx[] = w.txns.map(toTx);
+  const chart = w.txns
+    .filter((t) => t.kind === "sale")
+    .slice()
+    .reverse()
+    .map((t) => ({ month: t.date.slice(5, 10), amount: t.amount })) ?? [];
 
   return (
     <WorkspaceShell role="community">
@@ -112,11 +149,15 @@ export default function PayoutPage() {
             </div>
             <div className="mt-4 flex flex-wrap gap-4">
               <button
-                onClick={withdraw}
+                onClick={() => {
+                  setMsg("");
+                  setAmount(String(Math.floor(w?.balance ?? 0)));
+                  setModal(true);
+                }}
                 disabled={busy}
                 className="flex items-center gap-2 rounded-lg bg-primary px-6 py-3 font-bold text-on-primary shadow-[0_0_15px_rgba(212,175,55,0.3)] transition-all hover:bg-primary-fixed active:scale-95 disabled:opacity-50"
               >
-                <Icon name="payments" /> {busy ? "Memproses…" : "Ajukan Penarikan"}
+                <Icon name="payments" /> Ajukan Penarikan
               </button>
               <button className="flex items-center gap-2 rounded-lg border border-outline bg-surface px-6 py-3 font-medium text-white transition-all hover:border-primary/50 active:scale-95">
                 <Icon name="receipt_long" /> Laporan Pajak
@@ -155,28 +196,83 @@ export default function PayoutPage() {
             </select>
           </div>
           <div className="relative flex min-h-[250px] w-full flex-1 items-end">
-            <div className="relative z-10 flex h-full w-full items-end">
-              <svg className="h-full w-full" preserveAspectRatio="none" viewBox="0 0 1000 300">
-                <defs>
-                  <linearGradient id="payoutGrad" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.3" />
-                    <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
-                <path d="M0,300 L0,250 C100,240 200,180 300,200 C400,220 500,100 600,120 C700,140 800,50 900,40 L1000,20 L1000,300 Z" fill="url(#payoutGrad)" />
-                <path className="glow-line" d="M0,250 C100,240 200,180 300,200 C400,220 500,100 600,120 C700,140 800,50 900,40 L1000,20" fill="none" stroke="#38bdf8" strokeWidth="3" />
-              </svg>
-            </div>
-            <div className="absolute bottom-0 left-0 right-0 flex justify-between text-xs text-on-surface-variant">
-              {["Jan", "Feb", "Mar", "Apr", "Mei", "Jun"].map((m) => <span key={m}>{m}</span>)}
-            </div>
+            {chart.length ? (
+              <AreaTrend
+                data={chart}
+                x="month"
+                y="amount"
+                height={250}
+                unit="IDR"
+                yTickFormatter={(v) => `${Math.round(v / 1_000_000)}M`}
+              />
+            ) : (
+              <div className="flex min-h-[250px] w-full items-center justify-center rounded-xl border border-dashed border-outline-variant text-center text-sm text-on-surface-variant">
+                Belum ada transaksi penjualan real.
+              </div>
+            )}
           </div>
         </div>
+
+        <Modal open={modal} onClose={() => !busy && setModal(false)} title="Ajukan Penarikan">
+          <div className="space-y-4">
+            <div>
+              <label htmlFor="withdraw-amount" className="mb-1 block text-sm font-medium text-on-surface">
+                Jumlah penarikan
+              </label>
+              <div className="flex rounded-xl border border-outline-variant bg-surface">
+                <span className="flex items-center px-3 text-sm text-on-surface-variant">Rp</span>
+                <input
+                  id="withdraw-amount"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  inputMode="numeric"
+                  aria-describedby="withdraw-help"
+                  className="min-h-11 flex-1 bg-transparent px-2 text-on-surface outline-none"
+                />
+              </div>
+              <p id="withdraw-help" className="mt-1 text-xs text-on-surface-variant">
+                Saldo tersedia Rp {rp(w?.balance ?? 0)}. Demo akan langsung menandai payout sebagai berhasil.
+              </p>
+            </div>
+            <div>
+              <label htmlFor="withdraw-method" className="mb-1 block text-sm font-medium text-on-surface">
+                Metode
+              </label>
+              <select
+                id="withdraw-method"
+                value={method}
+                onChange={(e) => setMethod(e.target.value)}
+                className="min-h-11 w-full rounded-xl border border-outline-variant bg-surface px-3 text-on-surface outline-none focus:border-primary"
+              >
+                {METHODS.map((m) => <option key={m.name}>{m.name}</option>)}
+              </select>
+            </div>
+            {msg && <p role="alert" className="rounded-lg border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">{msg}</p>}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setModal(false)}
+                disabled={busy}
+                className="min-h-11 rounded-xl border border-outline px-4 text-sm text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={withdraw}
+                disabled={busy}
+                className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary hover:bg-primary-fixed disabled:opacity-50"
+              >
+                {busy ? "Memproses..." : "Ajukan"}
+              </button>
+            </div>
+          </div>
+        </Modal>
 
         <div className="glass-panel flex flex-col rounded-xl border border-outline p-6">
           <div className="mb-6 flex items-center justify-between">
             <h3 className="font-headline text-lg font-semibold text-white">Metode Penarikan</h3>
-            <button className="text-primary transition-colors hover:text-white">
+            <button aria-label="Tambah metode penarikan" className="text-primary transition-colors hover:text-white">
               <Icon name="add_circle" />
             </button>
           </div>
@@ -228,6 +324,13 @@ export default function PayoutPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/50">
+              {txns.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-6 py-12 text-center text-sm text-on-surface-variant">
+                    Belum ada transaksi. Penjualan kredit dan payout akan muncul di sini.
+                  </td>
+                </tr>
+              )}
               {txns.map((t) => (
                 <tr key={t.ref} className="transition-colors hover:bg-surface-container-low/50">
                   <td className="whitespace-nowrap p-4 text-on-surface-variant">{t.date}</td>

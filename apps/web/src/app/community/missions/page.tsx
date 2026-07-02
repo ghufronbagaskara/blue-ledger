@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { Icon } from "@/components/icon";
+import { ErrorState, Skeleton } from "@/components/states";
 import { api } from "@/lib/api";
 
-/* Ported from Stitch scr_missions. Missions, level + leaderboard wired to
-   /community/missions (computed from real project/credit data). Badges stay
-   decorative. Falls back to mock when the API is unreachable. */
+/* Missions, level + leaderboard are computed from real project/credit data.
+   No mock fallback: workspace data should fail visibly when the API is down. */
 
 type ApiMission = { title: string; icon: string; progress: number; target: number; reward: number; done: boolean; pct: number };
 type ApiRank = { rank: number; name: string; ha: number; tco2e: number; me: boolean };
@@ -22,29 +22,38 @@ const BADGES = [
   { icon: "star", label: "Top Contributor", ring: "border-outline", color: "text-on-surface-variant", glow: "" },
 ];
 
-const MOCK: Missions = {
-  points: 7500, level: "Silver", next_level: "Gold", next_at: 10000, level_floor: 2500, ha: 0, issued: 0,
-  missions: [
-    { title: "Tanam 100 bibit", icon: "forest", progress: 65, target: 100, reward: 500, done: false, pct: 65 },
-    { title: "Patroli mingguan", icon: "security", progress: 1, target: 1, reward: 300, done: true, pct: 100 },
-    { title: "Unggah 10 foto ground-truth", icon: "add_a_photo", progress: 3, target: 10, reward: 150, done: false, pct: 30 },
-  ],
-  leaderboard: [
-    { rank: 1, name: "Koperasi Rimba", ha: 1250, tco2e: 9800, me: false },
-    { rank: 2, name: "Agus Santoso", ha: 980, tco2e: 7200, me: true },
-    { rank: 3, name: "Desa Karang", ha: 850, tco2e: 6100, me: false },
-  ],
-};
-
 const initials = (n: string) => n.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
 const fmt = (n: number) => n.toLocaleString("id-ID");
 
 export default function MissionsPage() {
-  const [d, setD] = useState<Missions>(MOCK);
+  const [d, setD] = useState<Missions | null>(null);
+  const [err, setErr] = useState("");
 
   useEffect(() => {
-    api("/community/missions").then((r: Missions) => setD(r)).catch(() => {});
+    api("/community/missions")
+      .then((r: Missions) => setD(r))
+      .catch((e) => setErr(e instanceof Error ? e.message : "Gagal memuat misi"));
   }, []);
+
+  if (err) {
+    return <WorkspaceShell role="community"><ErrorState message={err} /></WorkspaceShell>;
+  }
+
+  if (!d) {
+    return (
+      <WorkspaceShell role="community">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-3" aria-busy="true" aria-live="polite">
+          <div className="space-y-5 lg:col-span-2">
+            <Skeleton className="h-20" />
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-52" />)}
+            </div>
+          </div>
+          <Skeleton className="h-96" />
+        </div>
+      </WorkspaceShell>
+    );
+  }
 
   const levelPct = d.next_at && d.next_at > d.level_floor
     ? Math.min(100, Math.round(((d.points - d.level_floor) / (d.next_at - d.level_floor)) * 100))

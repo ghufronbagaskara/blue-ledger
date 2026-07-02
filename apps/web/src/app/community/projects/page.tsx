@@ -38,6 +38,8 @@ export default function ProjectsPage() {
   }, []);
 
   useEffect(() => {
+    // Fetch projects once on mount; this effect synchronizes with the API.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 

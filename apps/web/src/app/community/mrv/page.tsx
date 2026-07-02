@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, getToken } from "@/lib/api";
 import { WorkspaceShell } from "@/components/workspace-shell";
+import { CountUp, Reveal, Stagger, StaggerItem } from "@/components/motion";
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -32,6 +33,7 @@ const HEALTH: Record<string, string> = {
   moderate: "text-gold",
   degraded: "text-red-400",
 };
+const SCENE_IMG = "/img/s-a67a57a8a1.png";
 
 function Sparkline({ points, pick }: { points: TsPoint[]; pick: number }) {
   if (points.length < 2) return null;
@@ -51,6 +53,46 @@ function Sparkline({ points, pick }: { points: TsPoint[]; pick: number }) {
       <polyline points={path} fill="none" stroke="#34D2C8" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
       <circle cx={px} cy={py} r={2.5} fill="#E8B84B" vectorEffect="non-scaling-stroke" />
     </svg>
+  );
+}
+
+function SatellitePreview({ active, health }: { active: boolean; health?: string }) {
+  return (
+    <div className="glass-panel relative min-h-[360px] overflow-hidden rounded-2xl border border-outline-variant">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={SCENE_IMG} alt="Citra satelit area mangrove" className="absolute inset-0 h-full w-full object-cover opacity-70" />
+      <div className="absolute inset-0 bg-gradient-to-t from-background via-background/20 to-transparent" />
+      <div
+        className="absolute inset-0 opacity-25"
+        style={{
+          backgroundImage:
+            "linear-gradient(rgba(56,189,248,.18) 1px, transparent 1px), linear-gradient(90deg, rgba(56,189,248,.18) 1px, transparent 1px)",
+          backgroundSize: "34px 34px",
+        }}
+      />
+      {active && (
+        <div className="absolute inset-x-0 top-0 h-24 animate-[scan_2.4s_cubic-bezier(.16,1,.3,1)_infinite] bg-gradient-to-b from-cyan/0 via-cyan/25 to-cyan/0" />
+      )}
+      <div className="absolute left-5 top-5 rounded-xl border border-cyan/25 bg-background/70 px-4 py-3 backdrop-blur-md">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-cyan" />
+          Sentinel-2 MRV Feed
+        </div>
+        <div className="mt-2 text-sm text-on-surface-variant">NDVI mask · carbon model · uncertainty band</div>
+      </div>
+      <div className="absolute bottom-5 left-5 right-5 grid grid-cols-3 gap-3">
+        {[
+          ["Mask", active ? "computed" : "idle"],
+          ["Cloud", "< 18%"],
+          ["Health", health ?? "pending"],
+        ].map(([k, v]) => (
+          <div key={k} className="rounded-xl border border-white/10 bg-background/70 p-3 backdrop-blur-md">
+            <div className="text-[10px] uppercase tracking-wider text-on-surface-variant">{k}</div>
+            <div className="mt-1 truncate font-mono text-xs text-on-surface">{v}</div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -88,6 +130,8 @@ export default function MrvStudio() {
   }
 
   useEffect(() => {
+    // Load the selected project's MRV state when the user changes the picker.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (pid) loadMrv(pid).catch((e) => setErr(e.message));
   }, [pid, loadMrv]);
 
@@ -186,11 +230,15 @@ export default function MrvStudio() {
 
       {r && (
         <>
-          <div className="mt-8 grid gap-4 md:grid-cols-4">
-            <div className="rounded-xl border border-border bg-surface p-5 md:col-span-2">
+          <Reveal className="mt-8 grid gap-6 xl:grid-cols-[1fr_1.05fr]">
+            <SatellitePreview active={!!busy || !!r} health={r.health_class} />
+            <div>
+          <Stagger className="grid gap-4 md:grid-cols-2">
+            <StaggerItem className="md:col-span-2">
+            <div className="rounded-xl border border-border bg-surface p-5">
               <div className="text-sm text-muted">Serapan karbon</div>
               <div className="mt-1 font-display text-4xl font-bold text-gold">
-                {r.tco2e.toLocaleString("id-ID")}{" "}
+                <CountUp value={r.tco2e} />{" "}
                 <span className="text-lg text-muted">tCO₂e</span>
               </div>
               <div className="mt-1 text-sm text-muted">
@@ -198,6 +246,8 @@ export default function MrvStudio() {
                 {r.tco2e_high.toLocaleString("id-ID")}
               </div>
             </div>
+            </StaggerItem>
+            <StaggerItem>
             <div className="rounded-xl border border-border bg-surface p-5">
               <div className="text-sm text-muted">Luas mangrove</div>
               <div className="mt-1 font-display text-2xl font-bold">
@@ -207,6 +257,8 @@ export default function MrvStudio() {
                 cakupan {r.metrics.coverage_pct ?? "—"}%
               </div>
             </div>
+            </StaggerItem>
+            <StaggerItem>
             <div className="rounded-xl border border-border bg-surface p-5">
               <div className="text-sm text-muted">NDVI · kesehatan</div>
               <div className="mt-1 font-display text-2xl font-bold">
@@ -216,12 +268,15 @@ export default function MrvStudio() {
                 {r.health_class}
               </div>
             </div>
-          </div>
+            </StaggerItem>
+          </Stagger>
 
           <div className="mt-3 text-xs text-muted">
             Model: <span className="text-cyan">{r.model_version}</span> · Citra:{" "}
             {r.metrics.scene_date ?? "—"} · {r.metrics.tco2e_per_ha ?? "—"} tCO₂e/ha
           </div>
+            </div>
+          </Reveal>
 
           {ts.length >= 2 && (
             <div className="mt-8 rounded-xl border border-border bg-surface p-5">

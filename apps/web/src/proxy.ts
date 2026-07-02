@@ -7,7 +7,7 @@ const ROLE_HOME: Record<string, string> = {
 };
 const PROTECTED = ["/community", "/buyer", "/verifier"];
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const token = req.cookies.get("bl_token")?.value;
   const role = req.cookies.get("bl_role")?.value;

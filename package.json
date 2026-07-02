@@ -7,6 +7,10 @@
     "dev:web": "pnpm --filter web dev",
     "api:dev": "cd services/api && python -m uvicorn app.main:app --reload --port 8000",
     "seed": "cd services/api && python -m app.seed",
+    "smoke": "cd services/api && python -B -m app.smoke",
+    "check:api": "cd services/api && python -B -c \"import app.main, app.routers.auth, app.routers.projects, app.routers.mrv, app.routers.credits, app.routers.market, app.routers.community, app.routers.copilot, app.routers.verifier, app.routers.notifications, app.ledger, app.rag, app.mrv.carbon, app.mrv.segment, app.mrv.satellite; print('IMPORT_OK')\"",
+    "check:web": "pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build",
+    "check": "pnpm check:api && pnpm check:web",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d --wait db && pnpm seed"

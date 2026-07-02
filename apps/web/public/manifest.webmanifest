@@ -1,0 +1,33 @@
+{
+  "name": "BlueLedger Field & Registry",
+  "short_name": "BlueLedger",
+  "description": "MRV karbon biru, field evidence, registry, dan marketplace kredit karbon.",
+  "start_url": "/community/field",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/blueledger-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Field App",
+      "short_name": "Field",
+      "url": "/community/field",
+      "description": "Catat bukti lapangan offline."
+    },
+    {
+      "name": "Registry Explorer",
+      "short_name": "Explorer",
+      "url": "/explorer",
+      "description": "Lihat registry proyek karbon biru."
+    }
+  ]
+}

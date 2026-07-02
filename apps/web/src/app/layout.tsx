@@ -1,10 +1,16 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { PwaRegister } from "@/components/pwa-register";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "BlueLedger — Blue Carbon MRV & Marketplace",
   description:
     "Jaga alam, hasilkan karbon. MRV karbon biru otomatis dari satelit + marketplace kredit untuk komunitas pesisir.",
+  manifest: "/manifest.webmanifest",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#020617",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -19,6 +25,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         />
       </head>
       <body className="flex min-h-full flex-col bg-background text-on-surface font-body antialiased">
+        <PwaRegister />
         {children}
       </body>
     </html>

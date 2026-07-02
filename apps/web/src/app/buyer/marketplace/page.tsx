@@ -1,24 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { Icon } from "@/components/icon";
+import { Stagger, StaggerItem } from "@/components/motion";
+import { ErrorState, Skeleton } from "@/components/states";
 import { api } from "@/lib/api";
 import type { Marker } from "@/components/market-map";
 
-/* Ported from Stitch scr_market. ponytail: seed listings + decorative map
-   for now — wire to a public /listings endpoint when Phase 3/4 (credits,
-   registry) lands. Buy button is a placeholder until checkout exists. */
+/* Marketplace is backed by /market/listings and /market/checkout. */
 
 const MarketMap = dynamic(() => import("@/components/market-map").then((m) => m.MarketMap), {
   ssr: false,
 });
 
 const MARKET_IMG_1 =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuAFJRAxWMcdZx5WAYAjKUvKdRPV5MWXqYcjiukpTLyq3J_QvnXt55D4oyhz4h2cAwmen6EQXPJgNzYoMWT-_g9UF_05s8syAG-pvsQKIT_zyB89sPPmXXql-gsh3wWkLlWXTOSYgmszTQAlLxV1dpPR4l3Sebt-1Ou3c6SBKuilX3PHHIZIAptFqmrLKeGADNKwFKZT9ZLDncX2sRCB-vuchF6MhhCr79huCD-h-Yph-Gm3M6ZrNbdZW6jbLYqcpVNiG3uqlo_pcUaQ";
+  "/img/s-0d53a8378d.png";
 const MARKET_IMG_2 =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuDrmhjqSfXw6SdavVCyId0GU-0TodIqizdd46eqadnux8ffK35Q82-lsGTqyM0n1fVkGrk0uWT8Acz0TrzNlvX3MkhhjdxDEEn9DpMUL-S4Rl3FXB3USSeXm8-l6DkoJa2ebrjHwqCl1F0JAmjsrrFsCnXWyGCm1vEdHJd309fWjiz3ph63lj_0CligSNxwikkojbGcOg_E1YpdCCvLAosEKo8dO8AK43AoWk50GmDCQ9uLXoRE18IPlp6aq3vmHpHBzhPrqdbrrmIU";
+  "/img/s-2dd2ceb08b.png";
 
 type Listing = {
   serial?: string;
@@ -55,30 +55,15 @@ function toCard(r: ApiListing): Listing {
   };
 }
 
-const LISTINGS: Listing[] = [
-  {
-    name: "Mangrove Berau", region: "Kalimantan Timur", guardian: "Pokmaswas Segara Hijau",
-    type: "konservasi", lng: 117.9, lat: 2.05, tco2e: "45.000", price: "320.000",
-    confidence: "high", impactIcon: "pets", impact: "Melindungi 200+ spesies endemik", img: MARKET_IMG_1,
-  },
-  {
-    name: "Gambut Merang", region: "Sumatra Selatan", guardian: "Koperasi Rimba Raya",
-    type: "restorasi", lng: 104.0, lat: -2.1, tco2e: "120.500", price: "280.000",
-    confidence: "standard", impactIcon: "water_drop", impact: "Memulihkan tata air alami", img: MARKET_IMG_2,
-  },
-  {
-    name: "Mangrove Benoa", region: "Bali", guardian: "Kelompok Wana Lestari",
-    type: "konservasi", lng: 115.22, lat: -8.73, tco2e: "18.200", price: "350.000",
-    confidence: "high", impactIcon: "diversity_3", impact: "Wisata edukasi pesisir warga", img: MARKET_IMG_1,
-  },
-  {
-    name: "Mangrove Wonorejo", region: "Jawa Timur", guardian: "Forum Pesisir Surabaya",
-    type: "restorasi", lng: 112.83, lat: -7.31, tco2e: "34.800", price: "265.000",
-    confidence: "standard", impactIcon: "waves", impact: "Tanggul alami banjir rob", img: MARKET_IMG_2,
-  },
+const parseId = (s: string) => Number(String(s).replace(/[^0-9]/g, "")) || 0;
+type Jenis = "all" | "konservasi" | "restorasi";
+type Conf = "all" | "high" | "standard";
+type Sort = "price-asc" | "price-desc" | "tco2e";
+const SORTS: { key: Sort; label: string }[] = [
+  { key: "tco2e", label: "tCO₂e terbanyak" },
+  { key: "price-asc", label: "Harga termurah" },
+  { key: "price-desc", label: "Harga tertinggi" },
 ];
-
-const FILTERS = ["Lokasi", "Harga", "Vintage", "Jenis", "Tingkat Keyakinan"];
 
 function ListingCard({ p, onBuy, busy }: { p: Listing; onBuy: (s: string) => void; busy: boolean }) {
   return (
@@ -146,16 +131,21 @@ function ListingCard({ p, onBuy, busy }: { p: Listing; onBuy: (s: string) => voi
 }
 
 export default function Marketplace() {
-  const [cards, setCards] = useState<Listing[]>(LISTINGS);
+  const [cards, setCards] = useState<Listing[] | null>(null);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [q, setQ] = useState("");
+  const [jenis, setJenis] = useState<Jenis>("all");
+  const [conf, setConf] = useState<Conf>("all");
+  const [sort, setSort] = useState<Sort>("tco2e");
 
   useEffect(() => {
     api("/market/listings")
       .then((rows: ApiListing[]) => {
-        if (rows.length) setCards(rows.map(toCard));
+        setCards(rows.map(toCard));
       })
-      .catch(() => {});
+      .catch((e) => setErr(e instanceof Error ? e.message : "Gagal memuat listing"));
   }, []);
 
   async function buy(serial: string) {
@@ -168,7 +158,7 @@ export default function Marketplace() {
       });
       setMsg(`✓ Berhasil beli ${serial} — Rp ${Number(r.total).toLocaleString("id-ID")}. Sertifikat terbit, cek dashboard dampak.`);
       const rows: ApiListing[] = await api("/market/listings").catch(() => []);
-      setCards(rows.length ? rows.map(toCard) : cards.filter((c) => c.serial !== serial));
+      setCards(rows.map(toCard));
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Gagal checkout");
     } finally {
@@ -176,12 +166,33 @@ export default function Marketplace() {
     }
   }
 
-  const markers: Marker[] = cards
+  const visible = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const out = (cards ?? []).filter((c) => {
+      if (jenis !== "all" && c.type !== jenis) return false;
+      if (conf !== "all" && c.confidence !== conf) return false;
+      if (needle && !`${c.name} ${c.region} ${c.guardian}`.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+    out.sort((a, b) => {
+      if (sort === "price-asc") return parseId(a.price) - parseId(b.price);
+      if (sort === "price-desc") return parseId(b.price) - parseId(a.price);
+      return parseId(b.tco2e) - parseId(a.tco2e);
+    });
+    return out;
+  }, [cards, q, jenis, conf, sort]);
+
+  const totalTco2e = visible.reduce((s, c) => s + parseId(c.tco2e), 0);
+
+  const markers: Marker[] = visible
     .filter((c) => c.lng && c.lat)
     .map((p) => ({ lng: p.lng, lat: p.lat, type: p.type, name: p.name }));
 
   return (
     <WorkspaceShell role="buyer" padded={false}>
+      {err ? (
+        <div className="p-6"><ErrorState message={err} /></div>
+      ) : (
       <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
         {/* Left: interactive map */}
         <section className="relative h-80 shrink-0 overflow-hidden border-b border-surface-container-high md:h-full md:w-1/2 md:border-b-0 md:border-r">
@@ -198,16 +209,18 @@ export default function Marketplace() {
             <div className="glass-panel-glow pointer-events-auto flex w-full max-w-md items-center justify-between gap-4 rounded-xl p-4">
               <div>
                 <p className="text-xs uppercase tracking-wide text-on-surface-variant">
-                  Total tCO₂e Tersedia
+                  Total tCO₂e Tampil
                 </p>
-                <p className="mt-1 font-headline text-3xl text-primary">1.2M</p>
+                <p className="mt-1 font-headline text-3xl text-primary">
+                  {new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(totalTco2e)}
+                </p>
               </div>
               <div className="hidden h-10 w-px bg-white/10 md:block" />
               <div>
                 <p className="text-xs uppercase tracking-wide text-on-surface-variant">
-                  Jumlah Proyek
+                  Jumlah Listing
                 </p>
-                <p className="mt-1 font-headline text-3xl text-secondary">48</p>
+                <p className="mt-1 font-headline text-3xl text-secondary">{visible.length}</p>
               </div>
             </div>
             <div className="glass-panel pointer-events-auto flex items-center gap-4 self-end rounded-lg p-3">
@@ -225,21 +238,55 @@ export default function Marketplace() {
 
         {/* Right: scrollable listings */}
         <section className="flex h-full flex-col bg-surface-container-lowest md:w-1/2">
-          <div className="glass-panel sticky top-0 z-30 border-b border-surface-container-high p-6">
-            <div className="flex flex-wrap items-center gap-3">
-              {FILTERS.map((f) => (
+          <div className="glass-panel sticky top-0 z-30 flex flex-col gap-3 border-b border-surface-container-high p-6">
+            <div className="relative">
+              <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-variant" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Cari proyek, lokasi, atau guardian…"
+                className="w-full rounded-lg border border-outline-variant bg-surface-container py-2.5 pl-10 pr-4 text-sm text-on-surface transition-colors placeholder:text-on-surface-variant focus:border-secondary focus:outline-none"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Jenis */}
+              {([["all", "Semua"], ["konservasi", "Konservasi"], ["restorasi", "Restorasi"]] as [Jenis, string][]).map(([k, l]) => (
                 <button
-                  key={f}
-                  className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container px-4 py-2 text-xs text-on-surface transition-colors hover:border-secondary"
+                  key={k}
+                  onClick={() => setJenis(k)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
+                    jenis === k ? "border-secondary bg-secondary/15 text-secondary" : "border-outline-variant bg-surface-container text-on-surface-variant hover:border-secondary/50"
+                  }`}
                 >
-                  {f}
-                  <Icon name="arrow_drop_down" className="text-[16px]" />
+                  {l}
                 </button>
               ))}
-              <div className="min-w-[100px] flex-1" />
-              <button className="flex items-center gap-1 text-xs text-secondary transition-opacity hover:opacity-80">
-                <Icon name="sort" className="text-[16px]" /> Urutkan
-              </button>
+              <div className="mx-1 h-5 w-px bg-outline-variant" />
+              {/* Keyakinan */}
+              {([["all", "Semua"], ["high", "Tinggi"], ["standard", "Standar"]] as [Conf, string][]).map(([k, l]) => (
+                <button
+                  key={k}
+                  onClick={() => setConf(k)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
+                    conf === k ? "border-primary bg-primary/15 text-primary" : "border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary/50"
+                  }`}
+                >
+                  {l}
+                </button>
+              ))}
+              <div className="min-w-[40px] flex-1" />
+              <div className="flex items-center gap-2">
+                <Icon name="sort" className="text-[16px] text-on-surface-variant" />
+                <select
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value as Sort)}
+                  className="rounded-lg border border-outline-variant bg-surface-container px-2 py-1.5 text-xs text-on-surface focus:border-secondary focus:outline-none"
+                >
+                  {SORTS.map((s) => (
+                    <option key={s.key} value={s.key} className="bg-surface-container">{s.label}</option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
           <div className="scrollbar-hide flex flex-1 flex-col gap-6 overflow-y-auto p-6 pb-16">
@@ -248,12 +295,29 @@ export default function Marketplace() {
                 {msg}
               </div>
             )}
-            {cards.map((p) => (
-              <ListingCard key={p.serial ?? p.name} p={p} onBuy={buy} busy={busy === p.serial} />
-            ))}
+            {cards === null && (
+              <>
+                {[0, 1, 2].map((i) => <Skeleton key={i} className="h-80" />)}
+              </>
+            )}
+            {cards !== null && visible.length === 0 && (
+              <div className="rounded-xl border border-dashed border-outline-variant py-16 text-center text-sm text-on-surface-variant">
+                Tidak ada listing yang cocok dengan filter.
+              </div>
+            )}
+            {cards !== null && (
+              <Stagger className="flex flex-col gap-6">
+                {visible.map((p) => (
+                  <StaggerItem key={p.serial ?? p.name}>
+                    <ListingCard p={p} onBuy={buy} busy={busy === p.serial} />
+                  </StaggerItem>
+                ))}
+              </Stagger>
+            )}
           </div>
         </section>
       </div>
+      )}
     </WorkspaceShell>
   );
 }

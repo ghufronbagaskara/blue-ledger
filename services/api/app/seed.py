@@ -3,12 +3,13 @@
     cd services/api && python -m app.seed
 
 Wipes all data (keeps methodology_configs), self-applies the Phase 3 migration
-(idempotent), then inserts 3 logins, 3 projects with geometry + MRV results,
-issued credits + marketplace listings, a buyer purchase with certificate, a
-hash-chained ledger, copilot index, and a deforestation alert.
+(idempotent), then inserts production-like demo activity: 20+ users, many
+community projects, MRV/evidence, market listings, paid/pending/cancelled
+orders, certificates, payouts, notifications, a hash-chain ledger, copilot
+index, and deforestation alerts.
 
 Logins (password = "password123"):
-  community  budi@demo.bl     buyer  corp@demo.bl     verifier  audit@demo.bl
+  community  budi@bl.com     buyer  corp@bl.com     verifier  audit@bl.com
 """
 
 import asyncio
@@ -72,6 +73,27 @@ async def _project(c, org, name, activity, status, lng, lat) -> tuple[uuid.UUID,
     return pid, float(area)
 
 
+async def _issue_credit(c, chain: Chain, pid, project, actor, vintage, tco2e, price=300000):
+    issuable = round(tco2e * 0.85, 2)
+    serial = f"BL-{vintage}-{secrets.token_hex(4).upper()}"
+    batch = await c.fetchval(
+        """insert into credit_batches(project_id,vintage_year,tco2e,buffer_pct,
+               issuable_credits,methodology) values($1,$2,$3,15,$4,'Tier-1 Blue Carbon')
+           returning id""", pid, vintage, tco2e, issuable)
+    h = await chain.append(c, "credit_batch", batch, "issue", actor,
+                           {"project": project, "vintage": vintage,
+                            "serial": serial, "issuable_credits": issuable})
+    await c.execute("update credit_batches set hash=$1 where id=$2", h, batch)
+    cid = await c.fetchval(
+        "insert into credits(batch_id,serial,status,quantity) values($1,$2,'available',$3) returning id",
+        batch, serial, issuable)
+    await c.execute(
+        """insert into listings(batch_id,price_per_tco2e,available_qty,pricing_model)
+           values($1,$2,$3,'fixed')""", batch, price, issuable)
+    return {"serial": serial, "credit_id": cid, "qty": issuable, "price_per_tco2e": price,
+            "project": project, "vintage": vintage}
+
+
 async def _mrv(c, pid, area_ha, ndvi, health, days_ago=2, mangrove_frac=0.8) -> dict:
     mangrove = round(area_ha * mangrove_frac, 2)
     co2 = carbon.estimate(mangrove)
@@ -131,12 +153,47 @@ async def main():
         await conn.execute("truncate users cascade; truncate embeddings;")
 
         async with conn.transaction():
-            community = await _user(conn, "budi@demo.bl", "community", "Koperasi Bahari Lestari")
-            buyer = await _user(conn, "corp@demo.bl", "buyer", "PT Nusantara Hijau")
-            await _user(conn, "audit@demo.bl", "verifier", "Verifikator BlueLedger")
+            community = await _user(conn, "budi@bl.com", "community", "Koperasi Bahari Lestari")
+            buyer = await _user(conn, "corp@bl.com", "buyer", "PT Nusantara Hijau")
+            verifier = await _user(conn, "audit@bl.com", "verifier", "Verifikator BlueLedger")
+            await _user(conn, "admin@bl.com", "admin", "Admin BlueLedger")
             org = await conn.fetchval(
                 "insert into organizations(type,name,owner_id) values('community',$1,$2) returning id",
                 "Koperasi Bahari Lestari", community)
+            community_orgs = [org]
+            for email, name, org_name in [
+                ("sari@bl.com", "Sari Pesisir", "Pokmaswas Segara Hijau"),
+                ("hasan@bl.com", "Hasan Muara", "Koperasi Rimba Jaya"),
+                ("lina@bl.com", "Lina Bakau", "Lembaga Desa Pesisir Berau"),
+                ("made@bl.com", "Made Benoa", "Yayasan Teluk Lestari"),
+                ("ratna@bl.com", "Ratna Cilacap", "Kelompok Tani Mina Lestari"),
+                ("agus@bl.com", "Agus Demak", "Forum Pantura Hijau"),
+                ("nur@bl.com", "Nur Wakatobi", "Komunitas Laut Teduh"),
+            ]:
+                uid = await _user(conn, email, "community", name)
+                oid = await conn.fetchval(
+                    "insert into organizations(type,name,owner_id) values('community',$1,$2) returning id",
+                    org_name, uid)
+                community_orgs.append(oid)
+            buyers = [buyer]
+            for email, name in [
+                ("rina@bl.com", "PT Samudra Netral Karbon"),
+                ("keuangan@bl.com", "Bank Hijau Nusantara"),
+                ("sustainability@bl.com", "Hotel Archipelago Bali"),
+                ("procurement@bl.com", "PT Logistik Timur"),
+                ("esg@bl.com", "Garuda Pangan Lestari"),
+                ("impact@bl.com", "Kilang Energi Bersih"),
+                ("carbon@bl.com", "Dana Pensiun Harmoni"),
+                ("ops@bl.com", "Pelabuhan Nusantara"),
+                ("buyer9@bl.com", "Retail Hijau Indonesia"),
+                ("buyer10@bl.com", "Tekstil Sirkular Bandung"),
+            ]:
+                buyers.append(await _user(conn, email, "buyer", name))
+            for email, name in [
+                ("maya.audit@bl.com", "Maya Reviewer"),
+                ("dimas.audit@bl.com", "Dimas Verifier"),
+            ]:
+                await _user(conn, email, "verifier", name)
             chain = Chain()
 
             # 1) Active project with issued credits + a buyer purchase
@@ -147,27 +204,12 @@ async def main():
             await _timeseries(conn, p1, m1["mangrove"], 5)
             serials = []
             for vintage in (2024, 2025):
-                issuable = round(m1["tco2e"] * 0.85, 2)
-                serial = f"BL-{vintage}-{secrets.token_hex(4).upper()}"
-                batch = await conn.fetchval(
-                    """insert into credit_batches(project_id,vintage_year,tco2e,buffer_pct,
-                           issuable_credits,methodology) values($1,$2,$3,15,$4,'Tier-1 Blue Carbon')
-                       returning id""", p1, vintage, m1["tco2e"], issuable)
-                h = await chain.append(conn, "credit_batch", batch, "issue", community,
-                                       {"project": "Mangrove Teluk Benoa", "vintage": vintage,
-                                        "serial": serial, "issuable_credits": issuable})
-                await conn.execute("update credit_batches set hash=$1 where id=$2", h, batch)
-                cid = await conn.fetchval(
-                    "insert into credits(batch_id,serial,status,quantity) values($1,$2,'available',$3) returning id",
-                    batch, serial, issuable)
-                await conn.execute(
-                    """insert into listings(batch_id,price_per_tco2e,available_qty,pricing_model)
-                       values($1,300000,$2,'fixed')""", batch, issuable)
-                serials.append((serial, cid, issuable))
+                serials.append(await _issue_credit(conn, chain, p1, "Mangrove Teluk Benoa",
+                                                   community, vintage, m1["tco2e"], 300000))
 
             # buyer buys the 2024 serial → order + certificate + sold
-            bs, bcid, bqty = serials[0]
-            price = round(bqty * 300000, 2)
+            bs, bcid, bqty = serials[0]["serial"], serials[0]["credit_id"], serials[0]["qty"]
+            price = round(bqty * serials[0]["price_per_tco2e"], 2)
             order = await conn.fetchval(
                 "insert into orders(buyer_id,total,status,payment_ref) values($1,$2,'paid',$3) returning id",
                 buyer, price, f"SIM-{secrets.token_hex(5).upper()}")
@@ -197,13 +239,132 @@ async def main():
                 """insert into mrv_alerts(project_id,type,severity,delta,status)
                    values($1,'deforestation','high',22.2,'open')""", p3)
 
-            # copilot index (keyword content)
-            for name, act, area, status, m, iss, sers in [
-                ("Mangrove Teluk Benoa", "konservasi", a1, "active", m1, sum(s[2] for s in serials),
-                 ", ".join(s[0] for s in serials)),
+            # 4) Rejected project — demonstrates review history/negative state
+            p4, a4 = await _project(conn, org, "Rehabilitasi Pesisir Demak", "penanaman", "rejected", 110.62, -6.88)
+            m4 = await _mrv(conn, p4, a4, 0.33, "degraded", mangrove_frac=0.45)
+            await _evidence(conn, p4, "photo", "/img/s-03f1aa657b.png", 110.628, -6.873, 9)
+            await _timeseries(conn, p4, m4["mangrove"], 3)
+            await conn.execute(
+                """insert into audit_logs(actor_id,action,entity,meta)
+                   values($1,'review:reject','project',$2)""",
+                community,
+                json.dumps({"project": "Rehabilitasi Pesisir Demak",
+                            "note": "Koordinat bukti belum menutup sisi utara polygon."}))
+
+            # 5) Under-review project — keeps queue richer for verifier demo
+            p5, a5 = await _project(conn, org, "Koridor Mangrove Cilacap", "restorasi", "under_review", 109.01, -7.69)
+            m5 = await _mrv(conn, p5, a5, 0.52, "moderate", mangrove_frac=0.68)
+            await _evidence(conn, p5, "transect", "/img/s-c8af49b619.png", 109.018, -7.684, 2)
+            await _evidence(conn, p5, "photo", "/img/s-fd3d4c30a5.png", 109.024, -7.688, 1)
+            await _timeseries(conn, p5, m5["mangrove"], 4)
+
+            issued = list(serials)
+            project_index = [
+                ("Mangrove Teluk Benoa", "konservasi", a1, "active", m1, sum(s["qty"] for s in serials),
+                 ", ".join(s["serial"] for s in serials)),
                 ("Restorasi Delta Mahakam", "restorasi", a2, "submitted", m2, 0, ""),
                 ("Hutan Bakau Berau", "konservasi", a3, "monitoring", m3, 0, ""),
-            ]:
+                ("Rehabilitasi Pesisir Demak", "penanaman", a4, "rejected", m4, 0, ""),
+                ("Koridor Mangrove Cilacap", "restorasi", a5, "under_review", m5, 0, ""),
+            ]
+            extra_specs = [
+                ("Padang Lamun Sumbawa", "konservasi", "active", 117.42, -8.73, 0.69, "healthy", 0.74, 315000, community_orgs[1]),
+                ("Mangrove Muna Barat", "restorasi", "active", 122.48, -4.86, 0.62, "healthy", 0.71, 295000, community_orgs[2]),
+                ("Teluk Youtefa Jayapura", "konservasi", "monitoring", 140.72, -2.55, 0.49, "moderate", 0.58, 340000, community_orgs[3]),
+                ("Muara Gembong Bekasi", "restorasi", "verified", 107.02, -6.03, 0.57, "moderate", 0.65, 285000, community_orgs[4]),
+                ("Karimunjawa Blue Belt", "konservasi", "active", 110.43, -5.83, 0.73, "healthy", 0.82, 360000, community_orgs[5]),
+                ("Teluk Kupang Mangrove", "penanaman", "submitted", 123.58, -10.16, 0.41, "degraded", 0.48, 260000, community_orgs[6]),
+                ("Wakatobi Seagrass Guard", "konservasi", "active", 123.89, -5.31, 0.67, "healthy", 0.76, 330000, community_orgs[7]),
+                ("Segara Anakan Cilacap", "restorasi", "under_review", 108.83, -7.67, 0.55, "moderate", 0.63, 305000, community_orgs[0]),
+                ("Pesisir Rote Ndao", "konservasi", "active", 123.06, -10.73, 0.60, "healthy", 0.69, 275000, community_orgs[1]),
+            ]
+            for i, (name, act, status, lng, lat, ndvi, health, frac, price_ton, owner_org) in enumerate(extra_specs):
+                pid_extra, area_extra = await _project(conn, owner_org, name, act, status, lng, lat)
+                m_extra = await _mrv(conn, pid_extra, area_extra, ndvi, health, mangrove_frac=frac)
+                await _evidence(conn, pid_extra, "photo", "/img/s-a67a57a8a1.png", lng + 0.008, lat + 0.007, 2 + i)
+                await _evidence(conn, pid_extra, "transect", "/img/s-6278345c5c.png", lng + 0.014, lat + 0.012, 1 + i)
+                await _timeseries(conn, pid_extra, m_extra["mangrove"], 5, decline=(status == "monitoring"))
+                owner_user = await conn.fetchval("select owner_id from organizations where id=$1", owner_org)
+                project_serials = []
+                if status in ("active", "verified", "monitoring"):
+                    for vintage in (2025, 2026):
+                        issued_item = await _issue_credit(conn, chain, pid_extra, name, owner_user,
+                                                          vintage, m_extra["tco2e"], price_ton)
+                        issued.append(issued_item)
+                        project_serials.append(issued_item["serial"])
+                if status == "monitoring":
+                    await conn.execute(
+                        """insert into mrv_alerts(project_id,type,severity,delta,status)
+                           values($1,'deforestation','medium',8.7,'open')""", pid_extra)
+                project_index.append((name, act, area_extra, status, m_extra,
+                                      sum(x["qty"] for x in issued if x["project"] == name),
+                                      ", ".join(project_serials)))
+
+            available_issued = [x for x in issued if x["credit_id"] != bcid]
+            # Several successful purchases across different buyers.
+            for buyer_id, item in zip(buyers[1:7], available_issued[:6]):
+                total = round(item["qty"] * item["price_per_tco2e"], 2)
+                oid = await conn.fetchval(
+                    "insert into orders(buyer_id,total,status,payment_ref,created_at) values($1,$2,'paid',$3,$4) returning id",
+                    buyer_id, total, f"SIM-{secrets.token_hex(5).upper()}",
+                    dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10 - buyers.index(buyer_id)))
+                await conn.execute("update credits set status='sold', owner_id=$1 where id=$2", buyer_id, item["credit_id"])
+                await conn.execute(
+                    "update listings set available_qty=0 where batch_id=(select batch_id from credits where id=$1)",
+                    item["credit_id"])
+                await conn.execute("insert into order_items(order_id,credit_id,price) values($1,$2,$3)",
+                                   oid, item["credit_id"], total)
+                ph = await chain.append(conn, "credit", item["credit_id"], "purchase", buyer_id,
+                                        {"serial": item["serial"], "project": item["project"], "price": total})
+                await conn.execute(
+                    "insert into certificates(order_id,credit_id,type,serial,hash) values($1,$2,'purchase',$3,$4)",
+                    oid, item["credit_id"], item["serial"], ph)
+
+            # Pending gateway transactions reserve credits and hide their listings.
+            for buyer_id, item in zip(buyers[7:9], available_issued[6:8]):
+                total = round(item["qty"] * item["price_per_tco2e"], 2)
+                oid = await conn.fetchval(
+                    "insert into orders(buyer_id,total,status,payment_ref,created_at) values($1,$2,'pending',$3,$4) returning id",
+                    buyer_id, total, f"BLPAY-{secrets.token_hex(5).upper()}",
+                    dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=8 + buyers.index(buyer_id)))
+                await conn.execute("update credits set status='reserved', owner_id=$1 where id=$2", buyer_id, item["credit_id"])
+                await conn.execute(
+                    "update listings set available_qty=0 where batch_id=(select batch_id from credits where id=$1)",
+                    item["credit_id"])
+                await conn.execute("insert into order_items(order_id,credit_id,price) values($1,$2,$3)",
+                                   oid, item["credit_id"], total)
+
+            # Cancelled transactions keep an audit-like order record but release inventory.
+            for buyer_id, item in zip(buyers[9:11], available_issued[8:10]):
+                total = round(item["qty"] * item["price_per_tco2e"], 2)
+                oid = await conn.fetchval(
+                    "insert into orders(buyer_id,total,status,payment_ref,created_at) values($1,$2,'cancelled',$3,$4) returning id",
+                    buyer_id, total, f"CANCEL-{secrets.token_hex(4).upper()}",
+                    dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=3))
+                await conn.execute("insert into order_items(order_id,credit_id,price) values($1,$2,$3)",
+                                   oid, item["credit_id"], total)
+
+            await conn.execute(
+                """insert into payouts(org_id,amount,status,method,requested_at)
+                   values($1,12500000,'paid','bank_transfer',$2),
+                         ($1,3750000,'pending','bank_transfer',$3)""",
+                org,
+                dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=21),
+                dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=2))
+            await conn.execute(
+                """insert into notifications(user_id,channel,type,payload,created_at)
+                   values($1,'inapp','review',$2,$3),
+                         ($1,'inapp','alert',$4,$5)""",
+                community,
+                json.dumps({"project": "Koridor Mangrove Cilacap", "status": "under_review",
+                            "note": "Verifier sedang memeriksa bukti transek."}),
+                dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=6),
+                json.dumps({"project": "Hutan Bakau Berau", "severity": "high",
+                            "note": "Area turun 22.2% dari puncak time-series."}),
+                dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2))
+
+            # copilot index (keyword content)
+            for name, act, area, status, m, iss, sers in project_index:
                 await conn.execute(
                     "insert into embeddings(source_type,source_id,content) values('project',$1,$2)",
                     uuid.uuid4(),
@@ -217,7 +378,7 @@ async def main():
         for t, n in counts.items():
             print(f"  {t:<14} {n}")
         print('\nLogin (password "password123"):')
-        print("  community  budi@demo.bl\n  buyer      corp@demo.bl\n  verifier   audit@demo.bl")
+        print("  community  budi@bl.com\n  buyer      corp@bl.com\n  verifier   audit@bl.com")
     finally:
         await conn.close()
 

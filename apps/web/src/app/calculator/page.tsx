@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
+import { CountUp, FadeIn, Stagger, StaggerItem } from "@/components/motion";
 import { getRole } from "@/lib/auth";
 
 /* Phase 5 Kalkulator Jejak Karbon — public, client-side. Result routes into the
@@ -86,10 +87,13 @@ export default function Calculator() {
         </Link>
       </nav>
 
-      <div className="mx-auto grid max-w-5xl gap-8 p-6 lg:grid-cols-2 lg:p-10">
+      <div className="mx-auto grid max-w-6xl gap-8 p-4 md:p-6 lg:grid-cols-[1fr_0.95fr] lg:p-10">
         {/* Inputs */}
-        <div className="glass-panel flex flex-col gap-6 rounded-2xl border border-white/10 p-6">
-          <h2 className="font-headline text-xl font-semibold">Gaya hidup Anda</h2>
+        <FadeIn className="glass-panel flex flex-col gap-6 rounded-2xl border border-white/10 p-5 md:p-6">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-cyan">Estimasi cepat</p>
+            <h1 className="font-headline text-2xl font-semibold text-white md:text-3xl">Hitung emisi, langsung offset ke kredit karbon biru</h1>
+          </div>
           <Field label="Listrik rumah" unit="kWh/bln" value={listrik} onChange={setListrik} max={1500} />
           <Field label="Berkendara mobil" unit="km/mgg" value={mobil} onChange={setMobil} max={1000} />
           <Field label="Berkendara motor" unit="km/mgg" value={motor} onChange={setMotor} max={700} />
@@ -101,6 +105,7 @@ export default function Calculator() {
                 <button
                   key={d.key}
                   onClick={() => setDiet(d.key)}
+                  aria-pressed={diet === d.key}
                   className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
                     diet === d.key ? "border-primary bg-primary/10 text-primary" : "border-outline-variant text-on-surface-variant hover:border-primary/50"
                   }`}
@@ -110,26 +115,28 @@ export default function Calculator() {
               ))}
             </div>
           </div>
-        </div>
+        </FadeIn>
 
         {/* Result */}
-        <div className="glass-panel flex flex-col gap-6 rounded-2xl border border-primary/30 p-6">
+        <FadeIn delay={0.08} className="glass-panel relative flex flex-col gap-6 overflow-hidden rounded-2xl border border-primary/30 p-5 md:p-6">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary to-transparent opacity-80" />
           <div>
             <p className="text-sm text-on-surface-variant">Total jejak karbon tahunan</p>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-headline text-5xl font-black text-primary">
-                {totalT.toLocaleString("id-ID", { maximumFractionDigits: 1 })}
+                <CountUp value={totalT} format={(n) => n.toLocaleString("id-ID", { maximumFractionDigits: 1 })} />
               </span>
               <span className="text-lg text-on-surface-variant">tCO₂e / tahun</span>
             </div>
             <p className="mt-2 flex items-center gap-1 text-sm text-cyan">
-              <Icon name="forest" className="text-[16px]" /> setara {trees.toLocaleString("id-ID")} pohon mangrove/tahun
+              <Icon name="forest" className="text-[16px]" /> setara{" "}
+              <CountUp value={trees} format={(n) => Math.round(n).toLocaleString("id-ID")} /> pohon mangrove/tahun
             </p>
           </div>
 
-          <div className="flex flex-col gap-3">
+          <Stagger className="flex flex-col gap-3">
             {parts.map((p) => (
-              <div key={p.label}>
+              <StaggerItem key={p.label}>
                 <div className="mb-1 flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 text-on-surface-variant">
                     <Icon name={p.icon} className="text-[14px]" /> {p.label}
@@ -139,9 +146,9 @@ export default function Calculator() {
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                   <div className="h-full rounded-full bg-gradient-to-r from-primary to-cyan" style={{ width: `${(p.kg / maxKg) * 100}%` }} />
                 </div>
-              </div>
+              </StaggerItem>
             ))}
-          </div>
+          </Stagger>
 
           <button
             onClick={offset}
@@ -152,7 +159,7 @@ export default function Calculator() {
           <p className="text-center text-[10px] text-on-surface-variant">
             Beli kredit karbon biru terverifikasi satelit untuk menetralkan jejak Anda.
           </p>
-        </div>
+        </FadeIn>
       </div>
     </div>
   );

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Icon } from "@/components/icon";
-import { CountUp } from "@/components/motion";
+import { CountUp, Stagger, StaggerItem } from "@/components/motion";
 import { api } from "@/lib/api";
 import type { Marker } from "@/components/market-map";
 
@@ -129,15 +129,15 @@ export default function Explorer() {
   }
 
   return (
-    <div className="relative h-dvh w-full overflow-hidden bg-[#050508]">
+    <div className="relative min-h-dvh w-full overflow-hidden bg-[#050508] md:h-dvh">
       <MarketMap markers={markers} />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,_transparent_0%,_rgba(2,6,23,0.5)_70%,_#020617_100%)]" />
 
       {/* Top nav */}
-      <nav className="glass-panel absolute top-0 z-50 flex w-full items-center justify-between border-b border-white/10 px-6 py-4">
+      <nav className="glass-panel absolute top-0 z-50 flex w-full items-center justify-between border-b border-white/10 px-4 py-4 md:px-6">
         <Link href="/" className="flex items-center gap-3">
           <Icon name="public" className="text-primary" />
-          <span className="text-glow font-headline text-xl font-bold tracking-tight text-primary">
+          <span className="text-glow font-headline text-base font-bold tracking-tight text-primary md:text-xl">
             Registry Karbon Biru Nasional
           </span>
         </Link>
@@ -155,8 +155,81 @@ export default function Explorer() {
         </Link>
       </nav>
 
+      {/* Mobile cockpit: map remains behind, controls become a scrollable sheet. */}
+      <section className="absolute inset-x-4 bottom-4 top-20 z-40 overflow-y-auto rounded-2xl border border-white/10 bg-background/78 p-4 backdrop-blur-xl md:hidden">
+        <div className="relative mb-4">
+          <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-variant" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Cari proyek atau lokasi..."
+            className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 py-2 pl-10 pr-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-cyan/50 focus:outline-none"
+          />
+        </div>
+
+        <div className="mb-4 grid grid-cols-2 gap-3">
+          <div className="rounded-xl border border-cyan/20 bg-cyan/10 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-cyan">Area</div>
+            <div className="font-headline text-xl font-bold text-cyan">
+              <CountUp value={pick(stats?.area_ha, 1_200_000)} format={compact} />
+            </div>
+          </div>
+          <div className="rounded-xl border border-primary/20 bg-primary/10 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-primary">tCO2e</div>
+            <div className="font-headline text-xl font-bold text-primary">
+              <CountUp value={pick(stats?.tco2e, 48_200_000)} format={compact} />
+            </div>
+          </div>
+        </div>
+
+        <form onSubmit={verify} className="mb-5 rounded-xl border border-white/10 bg-black/30 p-3">
+          <label htmlFor="serial-mobile" className="mb-2 block text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
+            Verifikasi serial
+          </label>
+          <div className="relative">
+            <input
+              id="serial-mobile"
+              value={serial}
+              onChange={(e) => setSerial(e.target.value)}
+              placeholder="BL-..."
+              className="min-h-11 w-full rounded-lg border border-white/10 bg-black/40 py-2 pl-3 pr-10 text-sm text-on-surface placeholder:text-white/30 focus:border-primary focus:outline-none"
+            />
+            <button type="submit" aria-label="Verifikasi serial" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-2 text-on-surface-variant hover:text-primary">
+              <Icon name={busy ? "hourglass_empty" : "qr_code_scanner"} className="text-[20px]" />
+            </button>
+          </div>
+          {result && (
+            <div className={`mt-3 rounded-lg border p-3 text-xs ${result.valid ? "border-cyan/30 bg-cyan/10 text-cyan" : "border-rose-500/30 bg-rose-500/10 text-rose-300"}`}>
+              {result.valid ? `Valid: ${result.project} · ${result.status}` : "Serial tidak ditemukan"}
+            </div>
+          )}
+        </form>
+
+        <div className="mb-3 flex items-center justify-between">
+          <div className="font-headline text-sm font-semibold text-white">Proyek Unggulan</div>
+          <div className="text-xs text-on-surface-variant">{filtered.length} hasil</div>
+        </div>
+        <Stagger className="space-y-3">
+          {filtered.map((p) => (
+            <StaggerItem key={p.href}>
+              <Link href={p.href} className="flex min-h-28 overflow-hidden rounded-xl border border-white/10 bg-white/5">
+                <div className="w-28 shrink-0 bg-cover bg-center" style={{ backgroundImage: `url('${p.img}')` }} />
+                <div className="min-w-0 flex-1 p-3">
+                  <div className="truncate font-headline text-sm font-bold text-on-surface">{p.name}</div>
+                  <div className="mt-1 truncate text-xs text-on-surface-variant">{p.sub}</div>
+                  <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-2">
+                    <span className="text-[10px] uppercase tracking-wider text-on-surface-variant">{p.status}</span>
+                    <span className={`font-headline text-sm font-bold ${p.gold ? "text-primary" : "text-cyan"}`}>{p.value}</span>
+                  </div>
+                </div>
+              </Link>
+            </StaggerItem>
+          ))}
+        </Stagger>
+      </section>
+
       {/* Left: KPIs */}
-      <aside className="glass-panel absolute bottom-32 left-6 top-24 z-40 flex w-80 flex-col gap-8 overflow-y-auto rounded-2xl p-6 scrollbar-hide">
+      <aside className="glass-panel absolute bottom-32 left-6 top-24 z-40 hidden w-80 flex-col gap-8 overflow-y-auto rounded-2xl p-6 scrollbar-hide md:flex">
         <div className="space-y-1">
           <h2 className="font-headline text-lg font-semibold tracking-wide text-on-surface">Metrik Portofolio</h2>
           <p className="text-xs text-on-surface-variant">Data real-time dari node jaringan</p>
@@ -213,7 +286,7 @@ export default function Explorer() {
       </aside>
 
       {/* Right: verify */}
-      <div className="glass-panel absolute right-6 top-24 z-40 w-72 rounded-2xl p-5">
+      <div className="glass-panel absolute right-6 top-24 z-40 hidden w-72 rounded-2xl p-5 md:block">
         <h3 className="mb-4 flex items-center gap-2 font-headline text-sm font-semibold text-primary">
           <Icon name="verified_user" className="text-[18px]" /> Verifikasi Kredit
         </h3>
@@ -258,7 +331,7 @@ export default function Explorer() {
       </div>
 
       {/* Bottom: legend + featured */}
-      <div className="pointer-events-none absolute bottom-6 left-6 right-6 z-40 flex flex-col items-end gap-6 md:flex-row">
+      <div className="pointer-events-none absolute bottom-6 left-6 right-6 z-40 hidden flex-col items-end gap-6 md:flex md:flex-row">
         <div className="glass-panel pointer-events-auto flex min-w-[180px] shrink-0 flex-col gap-3 rounded-xl p-4">
           <span className="mb-1 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Status Proyek</span>
           {[["bg-cyan", "Verified Active"], ["bg-primary", "Monitoring Phase"], ["bg-rose-500", "Intervention Alert"]].map(([c, l]) => (

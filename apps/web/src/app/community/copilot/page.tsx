@@ -6,7 +6,7 @@ import { Icon } from "@/components/icon";
 import { api } from "@/lib/api";
 
 /* Phase 5 AI Copilot — RAG over the registry. Answers cite project/serial
-   sources; backend degrades to keyword retrieval when no Gemini key. */
+   sources; backend uses keyword retrieval and Groq generation when configured. */
 
 type Source = { label: string; snippet: string; source_id: string };
 type Msg = {
@@ -55,7 +55,7 @@ export default function Copilot() {
     setNote("Mengindeks data registry…");
     try {
       const r = await api("/copilot/index", { method: "POST" });
-      setNote(`✓ ${r.indexed} proyek terindeks (${r.mode === "vector" ? "embeddings Gemini" : "mode kata kunci"}).`);
+      setNote(`✓ ${r.indexed} proyek terindeks (${r.mode === "keyword" ? "mode kata kunci" : r.mode}).`);
     } catch (e) {
       setNote(e instanceof Error ? e.message : "Gagal indeks");
     }

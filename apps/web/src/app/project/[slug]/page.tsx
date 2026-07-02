@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { AreaTrend } from "@/components/charts";
+import { CountUp, FadeIn, Reveal, Stagger, StaggerItem } from "@/components/motion";
 import { api } from "@/lib/api";
 
 /* Public, shareable project detail. Real data from /registry/projects/{id} when
@@ -31,8 +32,15 @@ type Detail = {
 
 type View = {
   name: string; location: string; org: string; area: string; tco2e: string; ndvi: string;
+  areaValue: number; tco2eValue: number; ndviValue: number;
   health: string; price: number; methodology: string; description: string; hero: string;
   compare: string; gallery: string[]; vintage: string; chart: { label: string; value: number }[];
+};
+type Metric = {
+  label: string;
+  value: number;
+  unit: string;
+  format: (n: number) => string;
 };
 
 const isUuid = (s: string) =>
@@ -51,6 +59,9 @@ const FALLBACK_VIEW: View = {
   area: "142.6",
   tco2e: "48.210",
   ndvi: "0.78",
+  areaValue: 142.6,
+  tco2eValue: 48210,
+  ndviValue: 0.78,
   health: "Sehat",
   price: 320000,
   methodology:
@@ -85,6 +96,9 @@ function toView(d: Detail): View {
     area: num(d.area_ha),
     tco2e: num(d.available_tco2e, 0),
     ndvi: num(d.ndvi, 2),
+    areaValue: d.area_ha ?? 0,
+    tco2eValue: d.available_tco2e ?? 0,
+    ndviValue: d.ndvi ?? 0,
     health: healthLabel(d.health_class),
     price: d.price_per_tco2e ?? 300000,
     methodology:
@@ -111,6 +125,29 @@ export default function ProjectPage() {
   }, [slug]);
 
   const v = useMemo(() => (data ? toView(data) : FALLBACK_VIEW), [data]);
+  const metrics = useMemo<Metric[]>(
+    () => [
+      {
+        label: "Luas Mangrove",
+        value: v.areaValue,
+        unit: "ha",
+        format: (n) => n.toLocaleString("id-ID", { maximumFractionDigits: 1 }),
+      },
+      {
+        label: "tCO₂e Tersedia",
+        value: v.tco2eValue,
+        unit: "",
+        format: (n) => Math.round(n).toLocaleString("id-ID"),
+      },
+      {
+        label: "NDVI Rata-rata",
+        value: v.ndviValue,
+        unit: "",
+        format: (n) => n.toLocaleString("id-ID", { maximumFractionDigits: 2 }),
+      },
+    ],
+    [v]
+  );
 
   function share() {
     const url = typeof window !== "undefined" ? window.location.href : "";
@@ -121,7 +158,7 @@ export default function ProjectPage() {
   return (
     <div className="flex min-h-screen flex-col">
       <nav className="fixed top-0 z-50 w-full border-b border-white/10 bg-surface/30 backdrop-blur-md">
-        <div className="mx-auto flex h-20 w-full max-w-screen-2xl items-center justify-between px-8">
+        <div className="mx-auto flex h-16 w-full max-w-screen-2xl items-center justify-between px-4 md:h-20 md:px-8">
           <Link href="/" className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-yellow-200">
               <Icon name="waves" className="text-on-primary" />
@@ -132,19 +169,19 @@ export default function ProjectPage() {
             <Link href="/explorer" className="border-b-2 border-primary pb-1 font-headline text-sm font-bold text-primary">Explorer</Link>
             <Link href="/login" className="rounded px-3 py-2 font-headline text-sm text-on-surface/70 transition-colors hover:bg-white/5 hover:text-primary">Marketplace</Link>
           </div>
-          <Link href="/login" className="rounded-full border border-primary/30 bg-primary/10 px-6 py-2.5 font-medium text-primary transition-all hover:bg-primary/20">
+          <Link href="/login" className="rounded-full border border-primary/30 bg-primary/10 px-4 py-2 text-sm font-medium text-primary transition-all hover:bg-primary/20 md:px-6 md:py-2.5">
             Masuk
           </Link>
         </div>
       </nav>
 
-      <main className="flex-grow pt-20">
+      <main className="flex-grow pt-16 md:pt-20">
         {/* Hero */}
-        <div className="relative h-[60vh] min-h-[500px] w-full">
+        <div className="relative h-[72svh] min-h-[520px] w-full md:h-[60vh]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={v.hero} alt={`Citra ${v.name}`} className="h-full w-full object-cover opacity-80 mix-blend-luminosity" />
           <div className="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-transparent" />
-          <div className="pointer-events-none absolute bottom-0 left-0 mx-auto flex h-full w-full max-w-screen-2xl flex-col justify-end p-8 md:p-12 lg:px-24">
+          <FadeIn className="pointer-events-none absolute bottom-0 left-0 mx-auto flex h-full w-full max-w-screen-2xl flex-col justify-end p-5 md:p-12 lg:px-24">
             <div className="pointer-events-auto mb-4 flex flex-wrap gap-3">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan/30 bg-cyan/10 px-3 py-1 text-sm font-medium text-cyan">
                 <Icon name="satellite_alt" className="text-[16px]" /> Satelit-Verified
@@ -153,12 +190,12 @@ export default function ProjectPage() {
                 <Icon name="verified" className="text-[16px]" /> High Integrity
               </span>
             </div>
-            <h1 className="mb-2 font-headline text-5xl font-black tracking-tight text-white md:text-7xl">{v.name}</h1>
-            <div className="flex flex-wrap items-center gap-6 text-lg text-on-surface-variant">
+            <h1 className="mb-3 max-w-4xl font-headline text-4xl font-black tracking-tight text-white md:text-7xl">{v.name}</h1>
+            <div className="flex flex-wrap items-center gap-3 text-sm text-on-surface-variant md:gap-6 md:text-lg">
               <span className="flex items-center gap-2"><Icon name="location_on" className="text-primary" /> {v.location}</span>
               <span className="flex items-center gap-2"><Icon name="group" className="text-cyan" /> Guardian: {v.org}</span>
             </div>
-          </div>
+          </FadeIn>
         </div>
 
         {/* Two column */}
@@ -170,17 +207,18 @@ export default function ProjectPage() {
               <h2 className="mb-6 flex items-center gap-3 font-headline text-2xl font-bold text-white">
                 <Icon name="analytics" className="text-cyan" /> Metrik Proyek
               </h2>
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                {[["Luas Mangrove", v.area, "ha"], ["tCO₂e Tersedia", v.tco2e, ""], ["NDVI Rata-rata", v.ndvi, ""]].map(([l, val, u]) => (
-                  <div key={l} className="glass-panel group relative overflow-hidden rounded-xl border border-white/5 p-5">
+              <Stagger className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+                {metrics.map((m) => (
+                  <StaggerItem key={m.label} className="glass-panel group relative overflow-hidden rounded-xl border border-white/5 p-4 md:p-5">
                     <div className="absolute -right-4 -top-4 h-16 w-16 rounded-full bg-cyan/10 blur-xl transition-all group-hover:bg-cyan/20" />
-                    <div className="mb-1 text-sm text-on-surface-variant">{l}</div>
+                    <div className="mb-1 text-sm text-on-surface-variant">{m.label}</div>
                     <div className="font-headline text-2xl font-bold text-white">
-                      {val} {u && <span className="text-sm font-normal text-on-surface-variant">{u}</span>}
+                      <CountUp value={m.value} format={m.format} />{" "}
+                      {m.unit && <span className="text-sm font-normal text-on-surface-variant">{m.unit}</span>}
                     </div>
-                  </div>
+                  </StaggerItem>
                 ))}
-                <div className="glass-panel relative flex flex-col items-center justify-center overflow-hidden rounded-xl p-5 shadow-[inset_0_0_0_1px_rgba(56,189,248,0.3),0_0_15px_rgba(56,189,248,0.1)]">
+                <StaggerItem className="glass-panel relative flex flex-col items-center justify-center overflow-hidden rounded-xl p-4 shadow-[inset_0_0_0_1px_rgba(56,189,248,0.3),0_0_15px_rgba(56,189,248,0.1)] md:p-5">
                   <div className="mb-1 text-xs text-on-surface-variant">Status Kesehatan</div>
                   <div className="flex items-center gap-2 font-headline text-lg font-bold text-cyan">
                     <span className="relative flex h-3 w-3">
@@ -189,12 +227,12 @@ export default function ProjectPage() {
                     </span>
                     {v.health}
                   </div>
-                </div>
-              </div>
+                </StaggerItem>
+              </Stagger>
             </section>
 
             {/* Time-lapse compare */}
-            <section className="glass-panel rounded-2xl border border-white/10 p-6">
+            <Reveal className="glass-panel rounded-2xl border border-white/10 p-4 md:p-6">
               <div className="mb-6 flex items-center justify-between">
                 <h3 className="font-headline text-xl font-bold text-white">Pertumbuhan Mangrove</h3>
                 <div className="flex gap-2 text-sm font-medium">
@@ -212,17 +250,17 @@ export default function ProjectPage() {
                   </div>
                 </div>
               </div>
-            </section>
+            </Reveal>
 
             {/* Historic chart — real MRV timeseries */}
-            <section className="glass-panel rounded-2xl border border-white/10 p-6">
+            <Reveal className="glass-panel rounded-2xl border border-white/10 p-4 md:p-6">
               <h3 className="mb-2 font-headline text-xl font-bold text-white">Pertumbuhan Area Mangrove</h3>
               <p className="mb-4 text-sm text-on-surface-variant">Luas tutupan mangrove (ha) dari analisis Sentinel-2.</p>
               <AreaTrend data={v.chart} x="label" y="value" color="#38bdf8" height={200} unit="ha" />
-            </section>
+            </Reveal>
 
             {/* Methodology + SDG */}
-            <section className="space-y-6 leading-relaxed text-on-surface-variant">
+            <Reveal className="space-y-6 leading-relaxed text-on-surface-variant">
               <div>
                 <h3 className="mb-3 font-headline text-xl font-bold text-white">Metodologi &amp; Faktor Karbon</h3>
                 <p>{v.methodology}</p>
@@ -241,12 +279,12 @@ export default function ProjectPage() {
                   ))}
                 </div>
               </div>
-            </section>
+            </Reveal>
 
             {/* Gallery */}
-            <section>
+            <Reveal>
               <h3 className="mb-4 font-headline text-xl font-bold text-white">Galeri Foto Lapangan</h3>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:gap-4">
                 {v.gallery.map((src, i) => (
                   <div key={i} className="aspect-square overflow-hidden rounded-xl bg-surface">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -254,12 +292,12 @@ export default function ProjectPage() {
                   </div>
                 ))}
               </div>
-            </section>
+            </Reveal>
           </div>
 
           {/* Right: purchase card */}
           <div className="relative w-full lg:w-1/3">
-            <div className="glass-panel sticky top-28 rounded-2xl border border-primary/20 p-8 shadow-[0_0_30px_rgba(212,175,55,0.05)]">
+            <Reveal className="glass-panel sticky top-24 rounded-2xl border border-primary/20 p-6 shadow-[0_0_30px_rgba(212,175,55,0.05)] md:top-28 md:p-8">
               <div className="mb-6 flex items-start justify-between">
                 <h2 className="font-headline text-2xl font-bold text-white">Beli Offset Karbon</h2>
                 <Icon name="verified" className="text-3xl text-primary" />
@@ -296,7 +334,7 @@ export default function ProjectPage() {
                   <Icon name="qr_code_2" className="text-2xl text-black" />
                 </Link>
               </div>
-            </div>
+            </Reveal>
           </div>
         </div>
       </main>

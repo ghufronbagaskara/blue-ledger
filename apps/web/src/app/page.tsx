@@ -44,7 +44,7 @@ export default function Landing() {
               ["Explorer", "/explorer"],
               ["Marketplace", "/login"],
               ["Kalkulator", "/calculator"],
-              ["Belajar", "#"],
+              ["Belajar", "#ekosistem"],
             ].map(([l, href]) => (
               <Link
                 key={l}
@@ -65,7 +65,7 @@ export default function Landing() {
       </nav>
 
       {/* Hero */}
-      <header className="hero-gradient relative flex min-h-screen items-center justify-center overflow-hidden pb-16 pt-24">
+      <header className="hero-gradient relative flex min-h-[100dvh] items-center justify-center overflow-hidden pb-16 pt-24">
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -right-[10%] -top-[20%] h-[70vw] w-[70vw] rounded-full bg-blue-900/10 blur-[120px]" />
           <div className="absolute -left-[10%] bottom-[10%] h-[50vw] w-[50vw] rounded-full bg-primary/5 blur-[100px]" />
@@ -132,7 +132,7 @@ export default function Landing() {
       </section>
 
       {/* Flywheel */}
-      <section className="relative overflow-hidden bg-surface/30 py-24">
+      <section id="ekosistem" className="relative overflow-hidden bg-surface/30 py-24">
         <div className="relative z-10 mx-auto max-w-7xl px-6 md:px-12">
           <Reveal className="mb-20 text-center">
             <h2 className="mb-4 font-headline text-3xl font-bold md:text-4xl lg:text-5xl">

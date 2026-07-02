@@ -90,6 +90,16 @@ async def _mrv(c, pid, area_ha, ndvi, health, days_ago=2, mangrove_frac=0.8) -> 
     return {"mangrove": mangrove, **co2, "ndvi": ndvi, "health": health}
 
 
+async def _evidence(c, pid, kind, url, lng, lat, days_ago=3):
+    await c.execute(
+        """insert into project_evidences(project_id,type,url,gps,exif,captured_at)
+           values($1,$2,$3,ST_SetSRID(ST_MakePoint($4,$5),4326),$6,$7)""",
+        pid, kind, url, lng, lat,
+        json.dumps({"device": "Android field kit", "accuracy_m": 8, "offline": False}),
+        dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days_ago),
+    )
+
+
 async def _timeseries(c, pid, base_area, points, decline=False):
     today = dt.date.today()
     for i in range(points):
@@ -132,6 +142,8 @@ async def main():
             # 1) Active project with issued credits + a buyer purchase
             p1, a1 = await _project(conn, org, "Mangrove Teluk Benoa", "konservasi", "active", 115.21, -8.80)
             m1 = await _mrv(conn, p1, a1, 0.71, "healthy")
+            await _evidence(conn, p1, "photo", "/img/s-a67a57a8a1.png", 115.218, -8.793, 5)
+            await _evidence(conn, p1, "transect", "/img/s-6278345c5c.png", 115.224, -8.787, 4)
             await _timeseries(conn, p1, m1["mangrove"], 5)
             serials = []
             for vintage in (2024, 2025):
@@ -171,11 +183,15 @@ async def main():
             # 2) Submitted project — sits in the verifier queue
             p2, a2 = await _project(conn, org, "Restorasi Delta Mahakam", "restorasi", "submitted", 117.5, -0.70)
             m2 = await _mrv(conn, p2, a2, 0.58, "moderate")
+            await _evidence(conn, p2, "photo", "/img/s-fd3d4c30a5.png", 117.511, -0.691, 6)
+            await _evidence(conn, p2, "seedling_plot", "/img/s-c8af49b619.png", 117.517, -0.684, 3)
             await _timeseries(conn, p2, m2["mangrove"], 4)
 
             # 3) Monitoring project with a deforestation dip + open alert
             p3, a3 = await _project(conn, org, "Hutan Bakau Berau", "konservasi", "monitoring", 117.9, 2.05)
             m3 = await _mrv(conn, p3, a3, 0.64, "healthy")
+            await _evidence(conn, p3, "photo", "/img/s-f4683a40fb.png", 117.911, 2.061, 7)
+            await _evidence(conn, p3, "incident", "/img/s-446f85879b.png", 117.918, 2.068, 1)
             await _timeseries(conn, p3, m3["mangrove"], 5, decline=True)
             await conn.execute(
                 """insert into mrv_alerts(project_id,type,severity,delta,status)
@@ -195,7 +211,8 @@ async def main():
                             m["tco2e"], m["ndvi"], m["health"], iss, sers))
 
         counts = {t: await conn.fetchval(f"select count(*) from {t}")
-                  for t in ("users", "projects", "credits", "listings", "orders", "ledger_events", "embeddings")}
+                  for t in ("users", "projects", "project_evidences", "credits", "listings",
+                            "orders", "ledger_events", "embeddings")}
         print("[OK] Seed selesai.")
         for t, n in counts.items():
             print(f"  {t:<14} {n}")

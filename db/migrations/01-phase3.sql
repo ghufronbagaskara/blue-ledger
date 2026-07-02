@@ -12,3 +12,5 @@ create index if not exists ledger_events_seq_idx on ledger_events(seq);
 
 create unique index if not exists credit_batches_project_vintage_uq
   on credit_batches(project_id, vintage_year);
+
+alter table notifications add column if not exists created_at timestamptz not null default now();

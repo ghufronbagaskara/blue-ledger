@@ -242,7 +242,8 @@ create table notifications (
   channel text,
   type text,
   payload jsonb,
-  read_at timestamptz
+  read_at timestamptz,
+  created_at timestamptz not null default now()
 );
 create table audit_logs (
   id uuid primary key default gen_random_uuid(),

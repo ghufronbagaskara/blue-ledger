@@ -279,18 +279,22 @@ Implementation:
 - Self-applies `db/migrations/01-phase3.sql`.
 - Truncates `users cascade` and `embeddings`.
 - Keeps `methodology_configs`.
-- Inserts 3 users, 1 community org, 3 projects, geometries, MRV results, timeseries, credits, listings, buyer order, purchase certificate, ledger events, copilot index, and deforestation alert.
+- Inserts 23 users, multiple community orgs, 14 projects, geometries, MRV results, timeseries, 27 field evidences, 16 credits/listings, paid/pending/cancelled orders, purchase certificates, payouts, notifications, ledger events, copilot index, and deforestation alerts.
 
 Demo login:
-- community: `budi@demo.bl`
-- buyer: `corp@demo.bl`
-- verifier: `audit@demo.bl`
+- community: `budi@bl.com`
+- buyer: `corp@bl.com`
+- verifier: `audit@bl.com`
+- admin: `admin@bl.com`
 - password: `password123`
 
 Seed projects:
 - `Mangrove Teluk Benoa`: active, issued 2024 and 2025 credits, 2024 bought by buyer.
 - `Restorasi Delta Mahakam`: submitted, appears in verifier queue.
 - `Hutan Bakau Berau`: monitoring with timeseries decline and open deforestation alert.
+- `Rehabilitasi Pesisir Demak`: rejected, demonstrates negative review state.
+- `Koridor Mangrove Cilacap`: under_review, keeps verifier queue rich.
+- Additional active/verified/monitoring inventory covers Sumbawa, Muna Barat, Youtefa, Muara Gembong, Karimunjawa, Wakatobi, Rote Ndao, and Segara Anakan.
 
 After smoke testing review flows, reseed before handing to user if test mutated state.
 
@@ -308,7 +312,7 @@ Auth/session:
 Workspace shell:
 - `apps/web/src/components/workspace-shell.tsx`
 - Role-specific left nav.
-- Community nav has `Field App` placeholder with no href.
+- Community nav includes Field App route plus notifications bell backed by `/notifications`.
 - Verifier nav is wired to queue, compare, methodology, audit.
 
 Common components:
@@ -332,6 +336,7 @@ Common components:
 - Public national registry map.
 - Fetches `/registry/projects` and `/registry/stats`.
 - Search/filter project cards.
+- Mobile has a compact cockpit sheet with stats, serial verification, and project cards.
 - Verifies serial via `/registry/verify/{serial}`.
 - Uses fallback cards/markers when no registry data.
 
@@ -339,11 +344,12 @@ Common components:
 - Public project detail.
 - If slug is UUID, fetches `/registry/projects/{pid}`.
 - Else uses curated fallback.
-- Shows hero, metrics, timeseries chart, methodology, SDGs, gallery, purchase CTA.
+- Shows hero, animated metrics, timeseries chart, methodology, SDGs, gallery, purchase CTA.
 
 `/calculator`:
 - Client-only carbon footprint calculator.
 - Routes buyer to `/buyer/marketplace?offset=...`; non-buyer through login with `next`.
+- Uses existing Framer helpers for count-up result and contribution reveal.
 
 `/login`:
 - Login/register roles community/buyer/verifier.
@@ -352,7 +358,7 @@ Common components:
 ### Community Pages
 
 `/community`:
-- Currently mostly polished Stitch/mock dashboard, not fully wired. Comments say future wiring to `/me`, `/projects`, `/community/wallet`, `/community/missions`, `/verifier/alerts`.
+- Real dashboard backed by `/community/dashboard`; includes profile, KPIs, alerts, revenue chart, project portfolio, skeleton/error states.
 
 `/community/projects`:
 - Real project creation/list.
@@ -363,48 +369,57 @@ Common components:
 - Select project, run MRV, build timeseries, download MRV PDF, issue credits.
 - Calls `/projects`, `/projects/{pid}/mrv`, `/run`, `/timeseries`, `/report.pdf`, `/credits/issue`, `/credits`.
 
+`/community/field`:
+- Field evidence capture flow backed by `/projects/{pid}/evidence`.
+- Supports local offline queue in `localStorage` and syncs pending evidence when browser returns online.
+- Supports online multipart image upload to API-served `/uploads/evidence/...` and community-owned evidence deletion.
+- PWA baseline exists through `manifest.webmanifest`, `blueledger-icon.svg`, `sw.js`, and production-only service worker registration.
+
 `/community/payout`:
 - Polished page with real `/community/wallet` and `/community/payout`.
-- Chart and payment methods are decorative.
+- Real revenue chart and withdrawal modal; payment methods remain demo UI.
 
 `/community/missions`:
-- Real `/community/missions`, fallback mock.
+- Real `/community/missions`; no mock fallback, shows loading/error/empty states.
 
 `/community/copilot`:
 - Real `/copilot/index` and `/copilot/ask`.
 - UI label says Groq for grounded answers.
-- Note: comment still mentions Gemini in one place; behavior/code uses Groq.
+- Keyword retrieval + Groq generation when `GROQ_API_KEY` exists; extractive fallback without key.
 
 ### Buyer Pages
 
 `/buyer`:
 - Impact dashboard.
-- Uses `/buyer/impact` and `/buyer/certificates`, fallback if no purchases.
+- Uses `/buyer/impact`, `/buyer/certificates`, and `/buyer/orders`; shows empty/loading states instead of fake workspace fallback.
 
 `/buyer/marketplace`:
 - Marketplace map/list.
 - Uses `/market/listings` and `/market/checkout`.
-- Fallback listing cards if no API data.
+- Checkout supports instant simulated payment and gateway-style pending payment. Pending orders reserve credits; confirm/cancel endpoints finalize/release inventory.
+- Empty/loading/error states when API returns no listing data.
 
 `/buyer/certificates`:
 - Uses `/buyer/certificates`.
 - Select row, preview certificate, opens `/credits/{serial}/certificate.pdf`.
-- Fallback certs if no real certs.
+- Empty/loading/error states when buyer has no certificates.
 
 `/buyer/esg`:
 - ESG report builder.
 - Uses `/buyer/impact` and `/buyer/certificates`.
-- Export: PDF via browser print, CSV/Excel-like via Blob.
+- Export: PDF via backend ReportLab endpoint `/buyer/esg/report.pdf`, CSV/Excel-like via Blob.
+- Export disabled when there are no retirements/certificates to report.
 
 ### Verifier Pages
 
 `/verifier`:
 - Real queue and review actions.
 - Calls `/verifier/queue` and `/projects/{id}/review`.
+- `reject` and `request_changes` require a review note; the UI opens a note modal and backend enforces it.
 
 `/verifier/compare`:
 - Reads `?pid` on mount, fetches queue for picker, fetches `/verifier/projects/{pid}/compare`.
-- Shows satellite MRV vs field evidence and marker map.
+- Shows satellite MRV vs field evidence, photo evidence grid, GPS/timestamp metadata, and marker map.
 
 `/verifier/methodology`:
 - Real methodology editor.
@@ -440,7 +455,7 @@ From execution plan and latest chat:
 - Phase 4 marketplace/buyer: done.
 - Phase 5 community + AI: done.
 - Phase 6 verifier/admin: done and previously verified live against local DB.
-- Phase 7 polish/demo-hardening remains next.
+- Phase 7 polish/demo-hardening mostly complete; remaining work is narrow QA/hardening.
 
 Latest completed chat work:
 - Groq chosen over Gemini.
@@ -451,9 +466,11 @@ Latest completed chat work:
 - Seed script added and verified.
 - One-command dev added in root `package.json`: `pnpm dev`.
 - `concurrently` added to root devDependencies and lockfile updated.
+- Phase 7A continued: workspace mock fallbacks removed from buyer/community operational pages; public Explorer/project/calculator got mobile and motion polish using local Framer helpers. React Bits was reviewed but not adopted because the useful effects require extra `gsap`/`ogl` dependencies.
+- Finalization sprint added: review notes, Field App offline queue, PWA baseline, richer 5-project seed, verifier evidence photo grid, and `DEMO.md`.
 
 Previously reported Phase 6 verification:
-- Seed succeeded with 3 users, 3 projects, 2 credits/listings, 1 order, 3 ledger events, 3 embeddings.
+- Current smoke seed succeeds with 23 users, 14 projects, 27 evidences, 16 credits/listings, 11 orders, 23 ledger events, 14 embeddings.
 - In-process smoke test passed for review state machine, illegal transition 409, factor to tCO2e change, alerts, audit, RBAC 403, copilot, ledger intact.
 - Frontend `tsc`, ESLint, and Next build were clean at that time.
 
@@ -469,10 +486,8 @@ Do not revert these unless user explicitly asks. Treat them as user/prior-agent 
 ## Known Gaps and Risks
 
 Functional gaps:
-- Community dashboard `/community` is still mostly mock/polished UI, not fully real-data wired.
-- Field App/PWA/offline survey is not implemented; nav placeholder exists.
-- Project evidence upload is not implemented in frontend/API, though `project_evidences` table and verifier compare read path exist.
-- Notifications are inserted by verifier review but no notification UI exists.
+- Field App/PWA baseline exists with API file storage; still needs device-level field QA and object storage if deployed beyond local demo.
+- Project evidence exists in seed/API path and verifier compare reads it; richer evidence editing/deletion is still limited.
 - Reviews/ratings table exists but no feature uses it meaningfully.
 - i18n ID/EN not implemented; app text mostly Indonesian.
 - Mobile 360px and accessibility audit not yet systematically verified.
@@ -480,11 +495,9 @@ Functional gaps:
 Technical risks:
 - Auth token stored in JS-readable cookie; acceptable MVP, not production-grade.
 - SQL is hand-written with no migration framework. Be careful with schema changes and old volumes.
-- `rag.py` comments still mention Gemini/vector mode even current router is Groq keyword-only; update comments if touching Copilot.
 - `embeddings.embedding vector(768)` is still present but unused by current Groq flow.
 - Satellite/rioxarray dependencies can be heavy and fragile on Windows. Synthetic fallback prevents demo dead-end.
 - MapLibre uses external CARTO raster tiles; internet needed for map tiles unless replaced/cached.
-- `MarketMap` initializes source/layers only on first mount; marker prop changes after map load may not update the GeoJSON source because effect returns early when `mapRef.current` exists. This can affect pages where markers load asynchronously.
 - `db/migrations/01-phase3.sql` comment mentions `psql -U bl`, but actual docker user is `bleledger`.
 - `pnpm setup` uses `pip install` without venv. This matches current workflow but is not isolated.
 
@@ -494,22 +507,19 @@ Product/demo risks:
 - Payments and payouts are sandbox simulations.
 - Ledger is blockchain-lite hash-chain, not real on-chain anchoring.
 
-## Phase 7 Recommended Next Work
+## Remaining Narrow Work
 
 Recommended priority for next agent:
 1. Run app with `pnpm dev`, seed with `pnpm seed`, click every role flow.
-2. Fix any runtime bugs from current dirty worktree, especially async MapLibre marker updates and frontend build/lint regressions.
-3. Polish community dashboard with real data:
-   - `/auth/me`
-   - `/projects`
-   - `/community/wallet`
-   - `/community/missions`
-   - `/verifier/alerts` if role-access allows or add community-safe alert endpoint.
-4. Add field evidence upload or seed richer evidence, because verifier compare currently often shows no field evidence unless seeded later.
-5. Add PWA/offline Field App minimal route if competition demo needs it.
-6. Mobile pass at 360px for public, marketplace, workspace shell, and verifier tables.
-7. Accessibility pass: labels, focus states, keyboard flow, contrast, table semantics.
-8. Demo hardening:
+2. Fix any runtime bugs from current dirty worktree and frontend build/lint regressions.
+3. Mobile pass at 360px for public, marketplace, workspace shell, and verifier tables.
+4. Accessibility pass: labels, focus states, keyboard flow, contrast, table semantics.
+5. Optional V1 work after competition demo:
+   - object storage for evidence photos
+   - edit evidence metadata
+   - server-rendered ESG PDF
+   - ID/EN i18n
+6. Demo hardening:
    - reset command documented
    - fallback states clean
    - backup video/script
@@ -552,9 +562,9 @@ Open:
 - API: `http://localhost:8000/health`
 
 Demo accounts:
-- `budi@demo.bl` / `password123` for community.
-- `corp@demo.bl` / `password123` for buyer.
-- `audit@demo.bl` / `password123` for verifier.
+- `budi@bl.com` / `password123` for community.
+- `corp@bl.com` / `password123` for buyer.
+- `audit@bl.com` / `password123` for verifier.
 
 Suggested demo path:
 1. Public landing -> Explorer -> verify a `BL-...` serial.
@@ -612,4 +622,3 @@ Route auth/session change:
 - `apps/web/src/middleware.ts`
 - `services/api/app/deps.py`
 - `services/api/app/security.py`
-

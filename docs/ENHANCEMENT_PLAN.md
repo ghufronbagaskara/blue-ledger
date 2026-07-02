@@ -1,6 +1,6 @@
 # BlueLedger — Frontend Enhancement Sprint
 
-> Status snapshot: **Phase 0–5 DONE enough for demo** · remaining work is deeper V1 polish/PWA/a11y.
+> Status snapshot: **Phase 0–7 finalization DONE enough for demo** · remaining work is narrow QA/V1 hardening.
 > Web app builds green (`npm run build`, 21 routes). Backend `credits.py` compiles.
 
 ## Context
@@ -51,6 +51,8 @@ All new components consume these tokens (e.g. Recharts `stroke="#38bdf8"`).
 | 3 | Community workspace: dashboard, payout, missions/mrv/copilot/projects | ✅ DONE |
 | 4 | Verifier workspace polish | ✅ DONE |
 | 5 | Cross-cutting: states, shell, login, a11y, replace alert/prompt | ✅ PARTIAL |
+| 6 | Phase 7A workspace data hardening + public mobile/motion polish | ✅ DONE |
+| 7 | Finalization: review notes, Field App offline queue, PWA baseline, rich seed, demo docs | ✅ DONE |
 
 ---
 
@@ -115,20 +117,30 @@ is empty so no public page is ever blank.
 | Payout | `src/app/community/payout/page.tsx` | Real `/community/wallet` + `/community/payout`; modal withdrawal; no prompt/alert; real revenue chart. |
 | Missions / MRV / Copilot / Projects | `src/app/community/{missions,mrv,copilot,projects}/page.tsx` | Real endpoints with loading/error/empty states; no mock fallback in missions. |
 
-## ⬜ Phase 4 — Verifier workspace polish (PENDING)
+## ✅ Phase 4 — Verifier workspace polish (DONE)
 
-`src/app/verifier/{page,compare,methodology,audit}/page.tsx`: skeleton/error states, row motion,
-hash-chain integrity banner (intact/broken), severity-styled alert cards, multi-photo compare markers.
-No data changes — these already hit real endpoints.
+`src/app/verifier/{page,compare,methodology,audit}/page.tsx`: live queue/review actions,
+satellite-vs-field compare, methodology editor, audit trail, hash-chain verification, and alert scan.
+These pages hit real endpoints.
 
-## ⬜ Phase 5 — Cross-cutting (PENDING)
+## ✅ Phase 5/6 — Cross-cutting + Phase 7A Polish (PARTIAL, ACTIVE)
 
-- Wrap every `api()` call with `Skeleton` / `ErrorState` (api throws on non-2xx).
-- `WorkspaceShell` (`src/components/workspace-shell.tsx`): animated active-nav, user avatar/name from
-  `/auth/me`, responsive **mobile drawer** (currently desktop sidebar only).
+- Workspace data hardening: buyer/community operational pages no longer use fake workspace fallback data.
+- `WorkspaceShell` (`src/components/workspace-shell.tsx`): notification bell backed by `/notifications`; route nav wired.
+- MRV Studio: satellite scan preview, staggered metric reveal, count-up carbon output.
+- Public Explorer: mobile cockpit sheet, serial verification, and responsive panels.
+- Public project detail: animated registry metrics, responsive gallery, mobile nav sizing.
+- Calculator: count-up total/emission equivalence and staggered contribution bars.
+- Verifier queue: negative decisions require notes; backend enforces and UI opens a reason modal.
+- Verifier compare: photo evidence grid with GPS/timestamp metadata.
+- Field App: local offline evidence queue with manual/online sync, plus PWA baseline manifest/service worker.
+- Seed: 23 users, 14 projects, 27 field evidences, 16 listings, paid/pending/cancelled orders, payouts, notifications, deforestation alerts, and richer status coverage.
+- Demo guide: `DEMO.md`.
 - `src/app/login/page.tsx`: controlled inputs, role-selector cards, polish.
-- Remaining cross-cutting work: mobile visual QA, deeper accessibility pass, PWA/offline, and screenshot review.
+- Remaining cross-cutting work: mobile visual QA, deeper accessibility pass, and screenshot review.
 - A11y basics: `alt` on images, `aria-label` on icon-only buttons, focus rings.
+- React Bits note: useful Aurora/SplitText effects were reviewed but skipped because the available snippets require
+  extra GSAP/OGL dependencies; current polish uses existing Framer Motion helpers.
 
 ---
 

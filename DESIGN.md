@@ -88,3 +88,7 @@ Banned: bounce/elastic motion, animating width/height, infinite attention animat
 2026-07-02: Phase 7A community workspace polish: real-data dashboard, notification bell, payout modal, and API-backed revenue chart.
 2026-07-02: removed workspace mock fallbacks for buyer/community pages; shared motion now uses spring/reduced-motion aware Framer helpers. React Bits reserved for public hero/spotlight effects, not operational dashboards.
 2026-07-02: MRV Studio now has a satellite scan preview, staggered metric reveal, and count-up carbon number using existing Framer helpers. React Bits Aurora/SplitText were reviewed but skipped because available implementations require extra GSAP/OGL dependencies.
+2026-07-02: Public Explorer, project detail, and calculator got mobile layout hardening plus count-up/staggered motion via existing Framer helpers. Keep React Bits optional only when a component does not pull heavy extra runtime dependencies.
+2026-07-02: Finalization sprint added Field App offline queue/PWA baseline, verifier review-note modal, evidence photo grid, and richer demo seed. Keep any remaining work to QA/hardening, not redesign.
+2026-07-02: Field App now supports API-backed image upload/delete and ESG exports use a backend ReportLab PDF. UI should keep these as practical operational flows, not decorative marketing moments.
+2026-07-02: Seed is now production-like with 23 users and paid/pending/cancelled orders. Buyer dashboard includes transaction activity; marketplace has instant and gateway checkout paths.

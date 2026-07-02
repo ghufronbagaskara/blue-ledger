@@ -1,15 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Icon } from "@/components/icon";
+import { CountUp } from "@/components/motion";
 import { api } from "@/lib/api";
 import type { Marker } from "@/components/market-map";
 
-/* Ported from Stitch scr_explorer — public national registry. Fullscreen
-   MapLibre + floating glass panels. ponytail: mock KPIs + featured projects;
-   wire to a public /registry endpoint later. */
+/* Public national registry. Fullscreen MapLibre + floating glass panels.
+   Real data from /registry/projects + /registry/stats; curated fallback when
+   the registry is empty so the map is never blank at demo time. */
 
 const MarketMap = dynamic(() => import("@/components/market-map").then((m) => m.MarketMap), {
   ssr: false,
@@ -24,24 +25,94 @@ const MARKERS: Marker[] = [
   { lng: 112.83, lat: -7.31, type: "restorasi", name: "Wonorejo" },
 ];
 
-const FEATURED = [
-  { slug: "mangrove-berau", name: "Raja Ampat Mangrove", sub: "Restorasi Ekosistem Pesisir", metric: "Carbon Seq.", value: "24.5 Mt", status: "Verified", gold: false,
-    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuB_dAQXO07gdMIULv2OvWZ8b77_HWiPE0pO6CeGjGhp4tu8Y3-rPj_GKkBMoccHuj7qZZ2ri4DeFqfigy5k9LhpaMhPKA6HEpYQ4EHvD-808j9Bf_J229_vnQmv2ubCm9wnaEFxDPlTDZ-Fqqh9HwUVBlMVXYD8sOvtAneHltrZpJ2DOqrj32mdfbZ2emYFi-z3W6-azXKrgbrSXQOxBu3RRF2IwNEVSTHSDtDb6r2EZ_L0tfL19Eg_XA5g9cM_SdoG1XVOb3noWvrq" },
-  { slug: "sumbawa-seagrass", name: "Sumbawa Seagrass", sub: "Konservasi Padang Lamun", metric: "Area Tercover", value: "15.000 km²", status: "Monitoring", gold: true,
-    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuDYZ9TsnQWqdwK9aRMz3ZnW4DECbTsHa3TmP3W9u7TN5hwxORa-mWjZeTfJHeG2Uqvkpg7VOfFPyPnpQftGGtfv7nedB0xRBSz0-_0bPJYlufFOOVEDbkqk_iVcaRYTsuDgT0CMlYsDVXQL42yJrglZUX4ZAkxY6Kctk25hLSmIYfdFY14KXdbQm9dvCb6fSvhHMMrtdoyZfRQemUMYbgRGp6KZwoULIUjNtrU8giTCdLqPyXy46wMkNzQJe33m-0-u4PzLPrBxS5_W" },
-  { slug: "delta-mahakam", name: "Delta Mahakam Blue", sub: "Pemberdayaan Masyarakat", metric: "Carbon Seq.", value: "12.8 Mt", status: "Verified", gold: false,
-    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuCieyZ1LDYuLSXe3x2QyrqvHrwwWbCX_OdzAx6V9QZjw7u3AQ5Dd2E1VBJWNPB_l53CJRCI4rSOaW2RR9HVgBaQ-uwDmlkS5tkVgFAF7-seSFq0qdBkh-hYVGxI4OF469hHkFBVfa70wxrJfif--hCVHhpPwkGIXRYWiL8-i5mvSlBrzXFCu-u5mHGgrY1dUmRkjEP4vmtLT4Qfr2wsNPTKcrgmi5IMNp6_7x9rqXgB9S3kQKKsb06dncaDGFRIejo00asiiU6M_smq" },
+const FALLBACK_IMGS = [
+  "/img/s-f4683a40fb.png",
+  "/img/s-61a1d48173.png",
+  "/img/s-c8af49b619.png",
+  "/img/s-21d3b4d358.png",
 ];
 
-type Verify = {
-  valid: boolean; serial: string; status?: string; project?: string; activity_type?: string;
-  vintage?: number; tco2e?: number; issuable_credits?: number; hash?: string;
+type Card = {
+  href: string;
+  name: string;
+  sub: string;
+  metric: string;
+  value: string;
+  status: string;
+  gold: boolean;
+  img: string;
 };
 
+const FALLBACK_CARDS: Card[] = [
+  { href: "/project/mangrove-berau", name: "Raja Ampat Mangrove", sub: "Restorasi Ekosistem Pesisir", metric: "Carbon Seq.", value: "24.5 Mt", status: "Verified", gold: false, img: "/img/s-f4683a40fb.png" },
+  { href: "/project/sumbawa-seagrass", name: "Sumbawa Seagrass", sub: "Konservasi Padang Lamun", metric: "Area Tercover", value: "15.000 km²", status: "Monitoring", gold: true, img: "/img/s-61a1d48173.png" },
+  { href: "/project/delta-mahakam", name: "Delta Mahakam Blue", sub: "Pemberdayaan Masyarakat", metric: "Carbon Seq.", value: "12.8 Mt", status: "Verified", gold: false, img: "/img/s-c8af49b619.png" },
+];
+
+type Proj = {
+  id: string; name: string; activity_type: string | null; status: string;
+  available_tco2e: number | null; lat: number | null; lng: number | null; hero: string | null;
+};
+type Stats = { area_ha: number; tco2e: number; projects: number; partners: number };
+type Verify = {
+  valid: boolean; serial: string; status?: string; project?: string;
+  vintage?: number; issuable_credits?: number; hash?: string;
+};
+
+const compact = (n: number) =>
+  new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+const intf = (n: number) => Math.round(n).toLocaleString("id-ID");
+const pick = (real: number | undefined, fb: number) => (real && real > 0 ? real : fb);
+const activityLabel = (a: string | null) =>
+  a ? a.charAt(0).toUpperCase() + a.slice(1) : "Karbon Biru";
+const statusLabel = (s: string) =>
+  s === "monitoring" ? "Monitoring" : s === "verified" ? "Verified" : "Active";
+
 export default function Explorer() {
+  const [projects, setProjects] = useState<Proj[]>([]);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [q, setQ] = useState("");
   const [serial, setSerial] = useState("");
   const [result, setResult] = useState<Verify | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api("/registry/projects").then(setProjects).catch(() => {});
+    api("/registry/stats").then(setStats).catch(() => {});
+  }, []);
+
+  const markers = useMemo<Marker[]>(() => {
+    const live = projects
+      .filter((p) => p.lat != null && p.lng != null)
+      .map((p) => ({
+        lng: p.lng as number,
+        lat: p.lat as number,
+        type: (p.activity_type ?? "").toLowerCase().includes("restor")
+          ? ("restorasi" as const)
+          : ("konservasi" as const),
+        name: p.name,
+      }));
+    return live.length ? live : MARKERS;
+  }, [projects]);
+
+  const cards = useMemo<Card[]>(() => {
+    if (!projects.length) return FALLBACK_CARDS;
+    return projects.map((p, i) => ({
+      href: `/project/${p.id}`,
+      name: p.name,
+      sub: activityLabel(p.activity_type),
+      metric: "tCO₂e Tersedia",
+      value: compact(p.available_tco2e ?? 0),
+      status: statusLabel(p.status),
+      gold: p.status === "monitoring",
+      img: p.hero ?? FALLBACK_IMGS[i % FALLBACK_IMGS.length],
+    }));
+  }, [projects]);
+
+  const filtered = useMemo(
+    () => cards.filter((c) => c.name.toLowerCase().includes(q.trim().toLowerCase())),
+    [cards, q],
+  );
 
   async function verify(e: React.FormEvent) {
     e.preventDefault();
@@ -59,7 +130,7 @@ export default function Explorer() {
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-[#050508]">
-      <MarketMap markers={MARKERS} />
+      <MarketMap markers={markers} />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,_transparent_0%,_rgba(2,6,23,0.5)_70%,_#020617_100%)]" />
 
       {/* Top nav */}
@@ -73,6 +144,8 @@ export default function Explorer() {
         <div className="relative mx-8 hidden max-w-lg flex-1 md:block">
           <Icon name="search" className="absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant" />
           <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
             placeholder="Cari proyek atau lokasi…"
             className="w-full rounded-full border border-white/10 bg-white/5 py-2.5 pl-12 pr-4 text-sm text-on-surface backdrop-blur-md transition-all placeholder:text-on-surface-variant focus:border-cyan/50 focus:bg-white/10 focus:outline-none"
           />
@@ -96,7 +169,8 @@ export default function Explorer() {
             </div>
             <div className="flex items-end justify-between">
               <span className="text-glow font-headline text-3xl font-bold tracking-tight text-cyan">
-                1.2M <span className="text-sm font-normal text-on-surface-variant">ha</span>
+                <CountUp value={pick(stats?.area_ha, 1_200_000)} format={compact} />{" "}
+                <span className="text-sm font-normal text-on-surface-variant">ha</span>
               </span>
               <svg className="h-8 w-20" viewBox="0 0 100 30">
                 <path d="M0,25 Q10,20 20,25 T40,15 T60,20 T80,5 T100,10" fill="none" stroke="#38bdf8" strokeLinecap="round" strokeWidth="2" />
@@ -109,7 +183,9 @@ export default function Explorer() {
               <span className="text-xs font-medium uppercase tracking-wider text-on-surface-variant">Total tCO₂e Terverifikasi</span>
               <Icon name="co2" className="text-[16px] text-primary/50" />
             </div>
-            <span className="font-headline text-3xl font-bold tracking-tight text-primary">48.2M</span>
+            <span className="font-headline text-3xl font-bold tracking-tight text-primary">
+              <CountUp value={pick(stats?.tco2e, 48_200_000)} format={compact} />
+            </span>
           </div>
           <div>
             <div className="mb-1 flex items-start justify-between">
@@ -117,7 +193,8 @@ export default function Explorer() {
               <Icon name="groups" className="text-[16px] text-on-surface-variant" />
             </div>
             <span className="font-headline text-2xl font-bold tracking-tight text-white">
-              85 <span className="text-sm font-normal text-on-surface-variant">Mitra Aktif</span>
+              <CountUp value={pick(stats?.partners, 85)} format={intf} />{" "}
+              <span className="text-sm font-normal text-on-surface-variant">Mitra Aktif</span>
             </span>
           </div>
           <div className="h-px w-full bg-gradient-to-r from-transparent via-white/10 to-transparent" />
@@ -147,7 +224,7 @@ export default function Explorer() {
             placeholder="Cek serial (BL-…)"
             className="w-full rounded-xl border border-white/10 bg-black/40 py-2.5 pl-3 pr-10 text-sm text-on-surface transition-all placeholder:text-white/30 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
-          <button type="submit" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-on-surface-variant transition-colors hover:bg-white/5 hover:text-primary">
+          <button type="submit" aria-label="Verifikasi serial" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-on-surface-variant transition-colors hover:bg-white/5 hover:text-primary">
             <Icon name={busy ? "hourglass_empty" : "qr_code_scanner"} className="text-[20px]" />
           </button>
         </form>
@@ -194,12 +271,18 @@ export default function Explorer() {
           <div className="mb-3 flex items-center gap-2 px-2">
             <Icon name="star" className="text-[16px] text-on-surface-variant" />
             <span className="font-headline text-sm font-semibold text-white">Proyek Unggulan</span>
+            {q && <span className="text-xs text-on-surface-variant">· {filtered.length} hasil</span>}
           </div>
           <div className="scrollbar-hide flex snap-x gap-4 overflow-x-auto px-2 pb-4 pt-1">
-            {FEATURED.map((p) => (
+            {filtered.length === 0 && (
+              <div className="glass-panel flex h-[180px] w-full items-center justify-center rounded-xl text-sm text-on-surface-variant">
+                Tidak ada proyek cocok dengan “{q}”.
+              </div>
+            )}
+            {filtered.map((p) => (
               <Link
-                key={p.slug}
-                href={`/project/${p.slug}`}
+                key={p.href}
+                href={p.href}
                 className="glass-panel group w-[260px] shrink-0 snap-start overflow-hidden rounded-xl transition-all hover:-translate-y-1 hover:border-cyan/50"
               >
                 <div className="relative h-28 overflow-hidden">

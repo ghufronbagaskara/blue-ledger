@@ -1,16 +1,10 @@
 import Link from "next/link";
 import { Icon } from "@/components/icon";
+import { HomeStats } from "@/components/home-stats";
+import { Reveal } from "@/components/motion";
 
-/* Ported from Stitch scr_landing_1. Server Component — fully static.
-   ponytail: dropped the navbar scroll-shadow JS (cosmetic); backdrop-blur
-   is always on. Stitch CDN images used as-is; swap to local assets later. */
-
-const STATS = [
-  ["12.400 ha", "Area Terpantau"],
-  ["85", "Komunitas Aktif"],
-  ["1.2M", "Kredit Terbit"],
-  ["48.210", "tCO₂e Terukur"],
-];
+/* Ported from Stitch scr_landing_1. Mostly a Server Component; the stats band
+   and scroll reveals are client islands. Images localized to /public/img. */
 
 const FLYWHEEL = [
   ["location_on", "Daftar lokasi", "Komunitas mendaftarkan area perlindungan."],
@@ -21,9 +15,9 @@ const FLYWHEEL = [
 ];
 
 const HERO_IMG =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuCPSdE7yi8OwMTqatX--PesAKvtJjMV16QxI4I5BbyzWOvU0SGFzBHFZl2_ECZefOSL9OyM1GGIBXMRHNITH0n5Jk1iPeBbksYspwz4k2mY4kvUAiS1S9hv9Cu_Q6ksGmcdF1IHVawToN_2JLL6WgDVCfnkNO-YcxESyFbH9amoAmwDVKQhU3g44JV7N261esNy5Du_COienSdNYW1HD3UXFLY9PBUrecCHVjSk6kWECbKqXnboRgxRPjWHTY_ZwWU2xhU6HBvAK_Yn";
+  "/img/s-03f1aa657b.png";
 const MANGROVE_IMG =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuBSqgL7vhIv5Oec26QGqYE9QfmaopjJv3I-eB-Ox7IVN7Px3wlWL8uSfOfWmwjXbRar6AfGaxS2ylftZVYQZK7RcPhlS3GWd2vGqCVW1DyFgfaMj0GjWBNj5qHP5YRWnijY7hqIEAs-oyjMrZWXHoA7_Eu4O93PoOfs5y_yrfkehqF1xMhE2StYhYJEUdrrnR7UxAF-IQZ1nbQImpt18FLWKJGnRmZNnT30cvrxyJxsIr_tGV6r9CfFTbpXI7QU056j2QVzDnaVC2Z-";
+  "/img/s-21d3b4d358.png";
 
 function Logo({ className = "w-8 h-8" }: { className?: string }) {
   return (
@@ -103,12 +97,12 @@ export default function Landing() {
                   Mulai sebagai Komunitas
                   <Icon name="arrow_forward" className="text-sm" />
                 </Link>
-                <a
-                  href="#"
+                <Link
+                  href="/explorer"
                   className="glass-panel flex items-center justify-center gap-2 rounded-full border border-surface-variant px-8 py-4 font-label text-base font-semibold text-on-surface transition-all duration-200 hover:border-primary hover:text-primary active:scale-95"
                 >
-                  Jelajahi Marketplace
-                </a>
+                  Jelajahi Explorer
+                </Link>
               </div>
             </div>
             <div className="glass-panel group relative h-[500px] w-full overflow-hidden rounded-2xl lg:h-[650px]">
@@ -132,31 +126,22 @@ export default function Landing() {
         </div>
       </header>
 
-      {/* Stats band */}
+      {/* Stats band — real registry numbers, animated count-up */}
       <section className="relative z-20 mx-auto -mt-12 mb-24 max-w-7xl px-6 md:px-12">
-        <div className="glass-panel grid grid-cols-2 gap-8 divide-x divide-surface-variant/30 rounded-2xl p-8 md:grid-cols-4">
-          {STATS.map(([n, l]) => (
-            <div key={l} className="flex flex-col items-center justify-center px-4 text-center">
-              <span className="mb-2 font-headline text-3xl font-bold text-primary md:text-4xl">
-                {n}
-              </span>
-              <span className="font-label text-sm text-on-surface-variant">{l}</span>
-            </div>
-          ))}
-        </div>
+        <HomeStats />
       </section>
 
       {/* Flywheel */}
       <section className="relative overflow-hidden bg-surface/30 py-24">
         <div className="relative z-10 mx-auto max-w-7xl px-6 md:px-12">
-          <div className="mb-20 text-center">
+          <Reveal className="mb-20 text-center">
             <h2 className="mb-4 font-headline text-3xl font-bold md:text-4xl lg:text-5xl">
               Ekosistem BlueLedger
             </h2>
             <p className="mx-auto max-w-2xl text-lg text-on-surface-variant">
               Siklus transparan dari alam kembali ke masyarakat.
             </p>
-          </div>
+          </Reveal>
           <div className="relative py-12">
             <div className="hidden flow-line md:block" />
             <div className="absolute bottom-0 left-1/2 top-0 w-0.5 -translate-x-1/2 bg-gradient-to-b from-transparent via-primary/50 to-transparent md:hidden" />
@@ -197,7 +182,7 @@ export default function Landing() {
 
       {/* Value proposition — bento grid */}
       <section className="mx-auto max-w-7xl px-6 py-24 md:px-12">
-        <div className="grid auto-rows-[300px] grid-cols-1 gap-6 md:grid-cols-3">
+        <Reveal className="grid auto-rows-[300px] grid-cols-1 gap-6 md:grid-cols-3">
           {/* Large card */}
           <div className="glass-panel group relative col-span-1 flex flex-col justify-end overflow-hidden rounded-3xl p-8 md:col-span-2">
             <div className="absolute inset-0 z-10 bg-gradient-to-tr from-surface/80 to-transparent" />
@@ -272,7 +257,7 @@ export default function Landing() {
               </p>
             </div>
           </div>
-        </div>
+        </Reveal>
       </section>
 
       {/* Footer */}
@@ -294,10 +279,14 @@ export default function Landing() {
                 <h4 className="text-sm font-bold uppercase tracking-wider text-on-surface">
                   Platform
                 </h4>
-                {["Explorer", "Marketplace", "Kalkulator"].map((l) => (
-                  <a key={l} href="#" className="text-xs text-on-surface-variant hover:text-primary">
+                {[
+                  ["Explorer", "/explorer"],
+                  ["Marketplace", "/login"],
+                  ["Kalkulator", "/calculator"],
+                ].map(([l, href]) => (
+                  <Link key={l} href={href} className="text-xs text-on-surface-variant hover:text-primary">
                     {l}
-                  </a>
+                  </Link>
                 ))}
               </div>
               <div className="flex flex-col gap-3">

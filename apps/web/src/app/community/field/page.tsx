@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { Icon } from "@/components/icon";
 import { EmptyState, ErrorState, Skeleton } from "@/components/states";
-import { api } from "@/lib/api";
+import { BASE, api, apiForm } from "@/lib/api";
 
 type Project = { id: string; name: string; status: string; area_ha: number | null };
 type Evidence = {
@@ -13,6 +13,16 @@ type Evidence = {
   url: string;
   gps: { coordinates: [number, number] } | null;
   captured_at: string | null;
+};
+type PendingEvidence = {
+  local_id: string;
+  project_id: string;
+  project_name: string;
+  type: string;
+  url: string;
+  lng: number;
+  lat: number;
+  captured_at: string;
 };
 
 const TYPE_OPTIONS = [
@@ -28,9 +38,29 @@ const SAMPLE_URLS = [
   "/img/s-fd3d4c30a5.png",
   "/img/s-446f85879b.png",
 ];
+const QUEUE_KEY = "blueledger_field_queue_v1";
 
 const num = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 5 });
 const when = (s: string | null) => (s ? s.slice(0, 16).replace("T", " ") : "baru saja");
+const srcOf = (url: string) => (url.startsWith("/uploads/") ? `${BASE}${url}` : url);
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function readQueue(): PendingEvidence[] {
+  if (typeof window === "undefined") return [];
+  try {
+    return JSON.parse(localStorage.getItem(QUEUE_KEY) ?? "[]");
+  } catch {
+    return [];
+  }
+}
 
 export default function FieldAppPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -42,8 +72,40 @@ export default function FieldAppPage() {
   const [msg, setMsg] = useState("");
   const [type, setType] = useState<(typeof TYPE_OPTIONS)[number][0]>("photo");
   const [url, setUrl] = useState(SAMPLE_URLS[0]);
+  const [file, setFile] = useState<File | null>(null);
   const [lng, setLng] = useState("115.218");
   const [lat, setLat] = useState("-8.793");
+  const [pendingQueue, setPendingQueue] = useState<PendingEvidence[]>(readQueue);
+  const [online, setOnline] = useState(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine
+  );
+
+  function writeQueue(next: PendingEvidence[]) {
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(next));
+    setPendingQueue(next);
+  }
+
+  const refreshQueue = useCallback(() => setPendingQueue(readQueue()), []);
+
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    window.addEventListener("storage", refreshQueue);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+      window.removeEventListener("storage", refreshQueue);
+    };
+  }, [refreshQueue]);
+
+  useEffect(() => {
+    if (online && pendingQueue.length) {
+      syncPending();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
 
   useEffect(() => {
     api("/projects")
@@ -107,24 +169,95 @@ export default function FieldAppPage() {
     setBusy("save");
     setErr("");
     setMsg("");
+    const payload = {
+      type,
+      url,
+      lng: Number(lng),
+      lat: Number(lat),
+      captured_at: new Date().toISOString(),
+    };
+    const localItem: PendingEvidence = {
+      local_id: crypto.randomUUID(),
+      project_id: pid,
+      project_name: project?.name ?? "Proyek",
+      ...payload,
+    };
     try {
-      await api(`/projects/${pid}/evidence`, {
-        method: "POST",
-        body: JSON.stringify({
-          type,
-          url,
-          lng: Number(lng),
-          lat: Number(lat),
-          captured_at: new Date().toISOString(),
-          exif: { source: "community-field-app" },
-        }),
-      });
+      if (!navigator.onLine) throw new Error("offline");
+      if (file) {
+        const form = new FormData();
+        form.set("type", type);
+        form.set("lng", String(payload.lng));
+        form.set("lat", String(payload.lat));
+        form.set("captured_at", payload.captured_at);
+        form.set("file", file);
+        await apiForm(`/projects/${pid}/evidence/upload`, form);
+      } else {
+        await api(`/projects/${pid}/evidence`, {
+          method: "POST",
+          body: JSON.stringify({
+            ...payload,
+            exif: { source: "community-field-app" },
+          }),
+        });
+      }
       setMsg("Bukti lapangan tersimpan dan tersedia untuk verifier.");
+      setFile(null);
       await loadEvidence(pid);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Gagal menyimpan bukti");
+    } catch {
+      const queued = file ? { ...localItem, url: await fileToDataUrl(file) } : localItem;
+      writeQueue([...readQueue(), queued]);
+      setMsg("Koneksi/API tidak tersedia. Bukti disimpan lokal dan akan disinkronkan saat online.");
     } finally {
       setBusy("");
+    }
+  }
+
+  async function removeEvidence(id: string) {
+    if (!pid) return;
+    setBusy(id);
+    setErr("");
+    try {
+      await api(`/projects/${pid}/evidence/${id}`, { method: "DELETE" });
+      setMsg("Bukti dihapus.");
+      await loadEvidence(pid);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Gagal menghapus bukti");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function syncPending() {
+    const queue = readQueue();
+    if (!queue.length) return;
+    setBusy("sync");
+    setErr("");
+    const remaining: PendingEvidence[] = [];
+    for (const item of queue) {
+      try {
+        await api(`/projects/${item.project_id}/evidence`, {
+          method: "POST",
+          body: JSON.stringify({
+            type: item.type,
+            url: item.url,
+            lng: item.lng,
+            lat: item.lat,
+            captured_at: item.captured_at,
+            exif: { source: "community-field-app", offline: true, local_id: item.local_id },
+          }),
+        });
+      } catch {
+        remaining.push(item);
+      }
+    }
+    writeQueue(remaining);
+    setBusy("");
+    if (remaining.length === 0) {
+      setMsg(`${queue.length} bukti offline berhasil disinkronkan.`);
+      if (pid) loadEvidence(pid);
+    } else {
+      setErr(`${remaining.length} bukti masih menunggu sinkronisasi.`);
     }
   }
 
@@ -141,18 +274,24 @@ export default function FieldAppPage() {
             di console verifier.
           </p>
         </div>
-        <select
-          value={pid}
-          onChange={(e) => setPid(e.target.value)}
-          className="min-h-11 rounded-xl border border-outline-variant bg-surface-container px-4 py-2.5 text-sm text-on-surface outline-none transition-colors focus:border-primary"
-          aria-label="Pilih proyek"
-        >
-          {projects.map((p) => (
-            <option key={p.id} value={p.id} className="bg-surface">
-              {p.name}
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <span className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-xs ${online ? "border-cyan/20 bg-cyan/10 text-cyan" : "border-amber-500/20 bg-amber-500/10 text-amber-300"}`}>
+            <Icon name={online ? "cloud_done" : "cloud_off"} className="text-[16px]" />
+            {online ? "Online" : "Offline"} · {pendingQueue.length} antrean
+          </span>
+          <select
+            value={pid}
+            onChange={(e) => setPid(e.target.value)}
+            className="min-h-11 rounded-xl border border-outline-variant bg-surface-container px-4 py-2.5 text-sm text-on-surface outline-none transition-colors focus:border-primary"
+            aria-label="Pilih proyek"
+          >
+            {projects.map((p) => (
+              <option key={p.id} value={p.id} className="bg-surface">
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {loading ? (
@@ -199,8 +338,19 @@ export default function FieldAppPage() {
                   aria-describedby="field-url-help"
                 />
                 <span id="field-url-help" className="mt-1 block text-xs text-on-surface-variant">
-                  Demo memakai asset lokal; storage file bisa ditambahkan setelah flow valid.
+                  Bisa memakai asset lokal atau upload file. File offline disimpan sebagai antrean lokal dulu.
                 </span>
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-sm text-on-surface-variant">Upload foto lapangan</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                  className="block min-h-11 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-sm file:font-bold file:text-on-primary"
+                />
+                {file && <span className="mt-1 block text-xs text-cyan">{file.name} · {(file.size / 1024).toFixed(0)} KB</span>}
               </label>
 
               <div className="grid grid-cols-2 gap-3">
@@ -244,6 +394,29 @@ export default function FieldAppPage() {
                 </button>
               </div>
 
+              {pendingQueue.length > 0 && (
+                <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <p className="text-xs text-amber-200">{pendingQueue.length} bukti menunggu sync.</p>
+                    <button
+                      type="button"
+                      onClick={syncPending}
+                      disabled={!!busy || !online}
+                      className="min-h-9 rounded-lg border border-amber-400/30 px-3 text-xs font-medium text-amber-200 disabled:opacity-50"
+                    >
+                      Sync
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    {pendingQueue.slice(0, 3).map((q) => (
+                      <p key={q.local_id} className="truncate text-[11px] text-amber-100/80">
+                        {q.project_name} · {q.type} · {new Date(q.captured_at).toLocaleTimeString("id-ID")}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {msg && <p role="status" className="rounded-lg border border-cyan/20 bg-cyan/10 px-3 py-2 text-xs text-cyan">{msg}</p>}
               {err && <p role="alert" className="rounded-lg border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{err}</p>}
             </div>
@@ -282,7 +455,7 @@ export default function FieldAppPage() {
                     <article key={item.id} className="overflow-hidden rounded-xl border border-outline-variant bg-surface">
                       <div className="aspect-[4/3] bg-surface-container">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={item.url} alt={`Bukti ${item.type}`} className="h-full w-full object-cover" />
+                        <img src={srcOf(item.url)} alt={`Bukti ${item.type}`} className="h-full w-full object-cover" />
                       </div>
                       <div className="space-y-2 p-4">
                         <div className="flex items-center justify-between gap-2">
@@ -295,6 +468,14 @@ export default function FieldAppPage() {
                           <Icon name="location_on" className="text-[14px] text-primary" />
                           {coords ? `${num(coords[1])}, ${num(coords[0])}` : "tanpa GPS"}
                         </p>
+                        <button
+                          type="button"
+                          onClick={() => removeEvidence(item.id)}
+                          disabled={!!busy}
+                          className="mt-2 inline-flex min-h-9 items-center gap-1 rounded-lg border border-rose-500/20 px-3 text-xs text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
+                        >
+                          <Icon name="delete" className="text-[15px]" /> Hapus
+                        </button>
                       </div>
                     </article>
                   );
